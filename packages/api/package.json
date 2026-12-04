@@ -1,0 +1,63 @@
+{
+  "name": "@testplanit/api",
+  "version": "1.2.2",
+  "description": "Official JavaScript/TypeScript API client for TestPlanIt - test management platform",
+  "main": "dist/index.js",
+  "module": "dist/index.mjs",
+  "types": "dist/index.d.ts",
+  "bin": {
+    "testplanit": "./dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs",
+      "require": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "dev": "tsup --watch",
+    "test": "vitest",
+    "test:cov": "vitest --coverage",
+    "typecheck": "tsc --noEmit"
+  },
+  "keywords": [
+    "testplanit",
+    "api",
+    "client",
+    "test-management",
+    "testing",
+    "qa",
+    "sdk"
+  ],
+  "author": "TestPlanIt",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/TestPlanIt/testplanit.git",
+    "directory": "packages/api"
+  },
+  "bugs": {
+    "url": "https://github.com/testplanit/testplanit/issues"
+  },
+  "homepage": "https://github.com/testplanit/testplanit/tree/main/packages/api#readme",
+  "engines": {
+    "node": ">=20"
+  },
+  "publishConfig": {
+    "provenance": true,
+    "access": "public",
+    "tag": "latest"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "@vitest/coverage-v8": "^5.1.0",
+    "tsup": "^9.0.0",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.0"
+  }
+}

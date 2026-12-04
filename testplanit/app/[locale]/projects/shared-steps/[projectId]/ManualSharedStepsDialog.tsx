@@ -1,0 +1,194 @@
+"use client";
+
+import { useClientQueries } from "@zenstackhq/tanstack-query/react";
+import { schema } from "~/zenstack/schema";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Asterisk } from "lucide-react";
+import { useSession } from "next-auth/react";
+import { useTranslations } from "next-intl";
+import { useParams } from "next/navigation";
+import { useState } from "react";
+import { FormProvider, useForm } from "react-hook-form";
+import { toast } from "sonner";
+import { emptyEditorContent } from "~/app/constants";
+import type { StepFormField } from "~/app/[locale]/projects/repository/[projectId]/StepsForm";
+import StepsForm from "~/app/[locale]/projects/repository/[projectId]/StepsForm";
+
+interface ManualSharedStepsDialogProps {
+  open: boolean;
+  onClose: () => void;
+  onComplete?: () => void;
+}
+
+export function ManualSharedStepsDialog({
+  open,
+  onClose,
+  onComplete,
+}: ManualSharedStepsDialogProps) {
+  const t = useTranslations("sharedSteps");
+  const tGlobal = useTranslations();
+  const tCommon = useTranslations("common");
+  const params = useParams();
+  const projectId = parseInt(params.projectId as string);
+  const { data: session } = useSession();
+
+  const [groupName, setGroupName] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
+
+  const createSharedStepGroupMutation =
+    useClientQueries(schema).sharedStepGroup.useCreate();
+  const createManySharedStepItemMutation =
+    useClientQueries(schema).sharedStepItem.useCreateMany();
+
+  // Initialize form with one empty step
+  const form = useForm<{ steps: StepFormField[] }>({
+    defaultValues: {
+      steps: [
+        {
+          id: "step-1",
+          step: JSON.stringify(emptyEditorContent),
+          expectedResult: JSON.stringify(emptyEditorContent),
+        },
+      ],
+    },
+  });
+
+  const handleSave = async () => {
+    if (!groupName.trim()) {
+      toast.error(t("manualEntry.errors.groupNameRequired"));
+      return;
+    }
+
+    const steps = form.getValues("steps");
+    if (!steps || steps.length === 0) {
+      toast.error(t("manualEntry.errors.stepsRequired"));
+      return;
+    }
+
+    if (!session?.user?.id) {
+      toast.error(tCommon("errors.unauthorized"));
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      // Create the shared step group
+      const newGroup = await createSharedStepGroupMutation.mutateAsync({
+        data: {
+          name: groupName,
+          projectId: projectId,
+          createdById: session.user.id,
+        },
+      });
+
+      if (!newGroup || !newGroup.id) {
+        throw new Error("Failed to create shared step group");
+      }
+
+      // Create the shared step items
+      const itemsToCreate = steps.map((step, index) => ({
+        step:
+          typeof step.step === "string"
+            ? step.step
+            : JSON.stringify(step.step || emptyEditorContent),
+        expectedResult:
+          typeof step.expectedResult === "string"
+            ? step.expectedResult
+            : JSON.stringify(step.expectedResult || emptyEditorContent),
+        order: index,
+        sharedStepGroupId: newGroup.id,
+      }));
+
+      await createManySharedStepItemMutation.mutateAsync({
+        data: itemsToCreate,
+      });
+
+      toast.success(t("manualEntry.success"));
+
+      onClose();
+
+      if (onComplete) {
+        onComplete();
+      }
+    } catch (error) {
+      console.error("Error creating shared steps:", error);
+      toast.error(t("manualEntry.errors.saveFailed"));
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onClose}>
+      <DialogContent className="max-w-4xl max-h-[80vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>
+            {tGlobal("repository.steps.addSharedSteps")}
+          </DialogTitle>
+          <DialogDescription>{t("manualEntry.description")}</DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-4 py-4">
+          <div className="space-y-2">
+            <Label htmlFor="group-name" className="flex items-center">
+              {tCommon("fields.groupName")}
+              <sup>
+                <Asterisk className="w-3 h-3 text-destructive" />
+              </sup>
+            </Label>
+            <Input
+              id="group-name"
+              value={groupName}
+              onChange={(e) => setGroupName(e.target.value)}
+              placeholder={t("manualEntry.groupNamePlaceholder")}
+              data-testid="manual-group-name-input"
+            />
+          </div>
+
+          <div className="space-y-2">
+            <Label className="flex items-center">
+              {tGlobal("common.fields.steps")}
+              <sup>
+                <Asterisk className="w-3 h-3 text-destructive" />
+              </sup>
+            </Label>
+            <FormProvider {...form}>
+              <StepsForm
+                control={form.control}
+                name="steps"
+                steps={form.getValues("steps")}
+                readOnly={false}
+                projectId={projectId}
+                onSharedStepCreated={undefined}
+                hideSharedStepsButtons={true}
+              />
+            </FormProvider>
+          </div>
+        </div>
+
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose} disabled={isSaving}>
+            {tCommon("cancel")}
+          </Button>
+          <Button
+            onClick={handleSave}
+            disabled={isSaving || !groupName.trim()}
+            data-testid="save-manual-shared-steps-btn"
+          >
+            {isSaving ? tCommon("actions.saving") : tCommon("actions.save")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

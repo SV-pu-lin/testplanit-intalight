@@ -1,0 +1,820 @@
+@import "./tailwind.config.css";
+
+@layer base {
+  :root {
+    --background: 0 0% 100%;
+    --foreground: 222.2 84% 4.9%;
+    --card: 0 0% 100%;
+    --card-foreground: 222.2 84% 4.9%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 222.2 84% 4.9%;
+    --primary: 222.2 47.4% 11.2%;
+    --primary-foreground: 210 40% 98%;
+    --secondary: 210 40% 96.1%;
+    --secondary-foreground: 222.2 47.4% 11.2%;
+    --muted: 210 40% 96.1%;
+    --muted-foreground: 215.4 16.3% 44%; /* 5.3:1 on bg, 4.8:1 on muted */
+    --accent: 210 40% 96.1%;
+    --accent-foreground: 222.2 47.4% 11.2%;
+    --destructive: 0 72% 41%;
+    --destructive-foreground: 210 40% 98%;
+    --destructive-text: 0 72% 41%; /* already ink-safe at 6.7:1 on white — same as the fill */
+    --warning: 38 92% 50%;
+    --warning-foreground: 38 92% 16%; /* ON the warning fill: white is 2.1:1, the old 20% only 4.4:1 */
+    --warning-text: 38 92% 26%; /* ink, not fill: >=5.0:1 on every surface, hovered nested rows included */
+    --success: 142 71% 45%;
+    --success-foreground: 142 71% 16%; /* ON the success fill: white is only 2.3:1 */
+    --success-text: 142 71% 26%; /* ink, not fill: >=4.6:1 on every surface, hovered nested rows included */
+    --border: 214.3 31.8% 91.4%;
+    --input: 214.3 31.8% 91.4%;
+    --ring: 222.2 84% 4.9%;
+    --radius: 0.5rem;
+
+    /* TestPlanIT Chart Theming Variables - Using theme's semantic colors */
+    --tp-primary-color: hsl(var(--primary));
+    --tp-secondary-color: hsl(
+      var(--secondary-foreground)
+    ); /* Example: A contrasting color for test runs */
+    --tp-text-on-primary: hsl(var(--primary-foreground));
+    --tp-text-on-secondary: hsl(
+      var(--primary)
+    ); /* Text that contrasts with secondary-foreground */
+    --tp-tooltip-bg: hsl(var(--popover));
+    --tp-tooltip-text: hsl(var(--popover-foreground));
+    --tp-tooltip-border: hsl(var(--border));
+    --tp-axis-label-text: hsl(var(--muted-foreground));
+    --tp-grid-line-color: hsl(var(--border));
+    /* Data-table surfaces and grid line. */
+    --tp-table-row: 210 40% 96.7%;
+    --tp-table-row-hover: 210 40% 92.4%;
+    --tp-table-row-nested: 210 40% 92.4%;
+    --tp-table-row-nested-hover: 210 40% 89%;
+    --tp-table-grid-line: 214.3 31.8% 76%;
+  }
+
+  .dark {
+    --background: 222.2 84% 4.9%;
+    --foreground: 210 40% 82%;
+    --card: 222.2 84% 4.9%;
+    --card-foreground: 210 40% 82%;
+    --popover: 222.2 84% 4.9%;
+    --popover-foreground: 210 40% 82%;
+    --primary: 210 40% 82%;
+    --primary-foreground: 222.2 47.4% 11.2%;
+    --secondary: 210 40% 78%; /* Reduced brightness for dark mode */
+    --secondary-foreground: 222.2 47.4% 11.2%;
+    --muted: 222.2 84% 4.9%; /* Adjusted for dark mode */
+    /* Secondary ink, not a dimmed --foreground: 19 L* below it, the same gap
+       .accessibledark uses, so the two read as different levels rather than as
+       one colour. At 75% the separation was 1.2:1 and the hierarchy was
+       invisible. Saturation 40% -> 25% costs no luminance here and adds a
+       second, hue-based recede cue. Bound by --accent at 4.9:1: a focused
+       Select/Dropdown/Command item fills with accent while `text-muted-foreground`
+       on a CHILD span keeps its own colour. */
+    --muted-foreground: 215 25% 63%;
+    --accent: 217.2 32.6% 20%;
+    --accent-foreground: 210 40% 82%;
+    --destructive: 0 62.8% 30.6%;
+    --destructive-foreground: 210 40% 82%;
+    --destructive-text: 0 94% 82%; /* the fill is 2.0:1 as ink, 1.4:1 on a focused menu item; this is 7.2:1 */
+    /* Dark-theme fills, dark enough for a near-white foreground, like
+       --destructive above. A translucent fill blends toward the page, so the
+       /90 hover is DARKER than the solid fill and the solid fill is the
+       binding surface — the light themes never hit this, because there a tint
+       blends toward white. At 40% the warning fill left its own foreground at
+       2.6:1 and white at 3.5:1; at these values a near-white ink is 5.0:1 on
+       the solid fill and 5.8:1 on /90, and the fill still clears 3:1 against
+       the page so the chip edge stays visible. */
+    --warning: 38 80% 32%;
+    --warning-foreground: 0 0% 98%; /* the light amber it replaced was 2.6:1 on its own fill */
+    --warning-text: 38 80% 40%; /* 5.7:1 as ink, and no longer the fill value */
+    --success: 142 71% 29%;
+    --success-foreground: 0 0% 98%; /* 4.9:1 on the fill above, 5.8:1 on /90 */
+    --success-text: 142 71% 35%; /* 5.4:1 as ink, and no longer the fill value */
+    --border: 217.2 32.6% 17.5%;
+    --input: 217.2 32.6% 17.5%;
+    --ring: 212.7 26.8% 70%;
+
+    /* TestPlanIT Chart Theming Variables - Dark Mode - Using theme's semantic colors */
+    --tp-primary-color: hsl(var(--primary)); /* primary in dark is light */
+    --tp-secondary-color: hsl(
+      var(--secondary-foreground)
+    ); /* secondary-foreground in dark */
+    --tp-text-on-primary: hsl(
+      var(--primary-foreground)
+    ); /* primary-foreground in dark is dark */
+    --tp-text-on-secondary: hsl(
+      var(--primary)
+    ); /* Text that contrasts with tp-secondary-color */
+    --tp-tooltip-bg: hsl(var(--popover));
+    --tp-tooltip-text: hsl(var(--popover-foreground));
+    --tp-tooltip-border: hsl(var(--border));
+    --tp-axis-label-text: hsl(var(--muted-foreground));
+    --tp-grid-line-color: hsl(var(--border));
+    /* Data-table surfaces and grid line. */
+    --tp-table-row: 217.5 75% 6.3%;
+    --tp-table-row-hover: 216.9 59.1% 8.6%;
+    --tp-table-row-nested: 216.9 59.1% 8.6%;
+    --tp-table-row-nested-hover: 215.6 50.9% 10.4%;
+    --tp-table-grid-line: 215.2 30.5% 18.6%;
+  }
+
+  /* Theme wipe transition using scale */
+  @keyframes theme-wipe-expand {
+    0% {
+      transform: translate(-50%, -50%) scale(0);
+      opacity: 0.8;
+    }
+    70% {
+      transform: translate(-50%, -50%) scale(1);
+      opacity: 0.1;
+    }
+    100% {
+      transform: translate(-50%, -50%) scale(1);
+      opacity: 0;
+    }
+  }
+
+  /* Shimmer animation for indeterminate progress bars */
+  @keyframes shimmer {
+    0% {
+      transform: translateX(-100%);
+    }
+    100% {
+      transform: translateX(300%);
+    }
+  }
+
+  .theme-wipe-overlay {
+    position: fixed;
+    left: var(--wipe-x);
+    top: var(--wipe-y);
+    width: 300vmax;
+    height: 300vmax;
+    border-radius: 50%;
+    pointer-events: none;
+    z-index: 9999;
+    animation: theme-wipe-expand var(--wipe-duration, 1s);
+    will-change: transform, opacity;
+    transform: translate(-50%, -50%) scale(0);
+  }
+
+  body a {
+    @apply underline;
+  }
+  body a:hover {
+    @apply text-muted-foreground;
+  }
+
+  .no-focus-ring {
+    outline: none !important;
+    box-shadow: none !important;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .treeRoot {
+    transition: all 0.3s ease-in-out;
+  }
+
+  .draggingSource {
+    opacity: 0.5;
+  }
+
+  .dropTarget {
+    background-color: rgba(0, 0, 0, 0.1);
+  }
+
+  .tag-cloud-link-container .tag-cloud-link {
+    text-decoration: none;
+    color: inherit;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    white-space: nowrap;
+    border-radius: 9999px;
+    padding: 2px 8px;
+    height: 100%;
+  }
+
+  .tag-cloud-link-container .tag-cloud-link:hover {
+    color: hsl(var(--primary-foreground)) !important;
+    background-color: hsl(var(--primary)) !important;
+    border-radius: 9999px !important;
+  }
+
+  .milestone-grid {
+    display: grid;
+    /* minmax(0, 1fr) — a bare 1fr floors at min-content, so the name track
+       could never give way and the fixed side columns won instead. */
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 1rem; /* Adjust spacing between columns */
+    align-items: center; /* Vertically align items */
+    width: 100%;
+  }
+
+  .milestone-name {
+    white-space: nowrap; /* Prevent wrapping of milestone names */
+    overflow: hidden; /* Hide overflow */
+    text-overflow: ellipsis; /* Add ellipsis for long names */
+    min-width: 0; /* Allow the container to shrink */
+  }
+
+  .milestone-status {
+    /* A floor, not a fixed width: 120px was reserved whether the cell held a
+       status badge or nothing at all, starving the milestone name beside it.
+       Keep the floor below the natural width of a status badge, so it only
+       pads the empty (unscheduled) case and never reserves space. */
+    min-width: 4rem;
+    text-align: center; /* Center-align status */
+  }
+
+  .milestone-dates {
+    /* Same reasoning as .milestone-status. Well below a rendered date range,
+       so groups with dates size to them and the unscheduled group — which has
+       only the add button — stops holding 160px it never uses. */
+    min-width: 5rem;
+    text-align: end; /* End-align dates */
+  }
+}
+
+/* Custom style for Gantt chart task labels */
+/* Replaced previous .gantt-task-label rule with a more specific one */
+svg[class*="plot-"] .gantt-task-label text {
+  white-space: nowrap !important; /* Crucial for allowing ellipsis with Plot's default 'pre' */
+  font-size: 10px !important;
+}
+
+@keyframes slideDown {
+  from {
+    height: 0;
+  }
+  to {
+    height: var(--radix-collapsible-content-height);
+  }
+}
+
+@keyframes slideUp {
+  from {
+    height: var(--radix-collapsible-content-height);
+  }
+  to {
+    height: 0;
+  }
+}
+
+.orange {
+  --background: 0 0% 100%;
+  --foreground: 20 14.3% 4.1%;
+  --card: 0 0% 100%;
+  --card-foreground: 20 14.3% 4.1%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 20 14.3% 4.1%;
+  --primary: 24.6 95% 53.1%;
+  --primary-foreground: 20 89.1% 97.8%;
+  --secondary: 60 4.8% 95.9%;
+  --secondary-foreground: 24 9.8% 10%;
+  --muted: 60 4.8% 95.9%;
+  --muted-foreground: 25 5.3% 41%; /* 5.5:1 on bg, 4.9:1 on this theme's own tinted card, which is darker than --muted */
+  --accent: 60 4.8% 95.9%;
+  --accent-foreground: 24 9.8% 10%;
+  --destructive: 0 72% 41%;
+  --destructive-foreground: 60 9.1% 97.8%;
+  --destructive-text: 0 72% 41%;
+  --warning: 38 92% 50%;
+  --warning-foreground: 38 92% 16%;
+  --warning-text: 38 92% 26%;
+  --success: 142 71% 45%;
+  --success-foreground: 142 71% 16%;
+  --success-text: 142 71% 26%;
+  --border: 20 5.9% 90%;
+  --input: 20 5.9% 90%;
+  --ring: 24.6 95% 53.1%;
+  /* Data-table surfaces and grid line. */
+  --tp-table-row: 60 4.8% 96.5%;
+  --tp-table-row-hover: 60 4.8% 92.2%;
+  --tp-table-row-nested: 60 4.8% 92.2%;
+  --tp-table-row-nested-hover: 60 4.8% 88.8%;
+  --tp-table-grid-line: 20 5.9% 76%;
+}
+
+.green {
+  --background: 0 0% 100%;
+  --foreground: 240 10% 3.9%;
+  --card: 0 0% 100%;
+  --card-foreground: 240 10% 3.9%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 240 10% 3.9%;
+  --primary: 142.1 76.2% 36.3%;
+  --primary-foreground: 120 70% 97.3%;
+  --secondary: 240 4.8% 95.9%;
+  --secondary-foreground: 240 5.9% 10%;
+  --muted: 240 4.8% 95.9%;
+  --muted-foreground: 240 3.8% 44%; /* 5.3:1 on bg, 4.8:1 on muted */
+  --accent: 240 4.8% 95.9%;
+  --accent-foreground: 240 5.9% 10%;
+  --destructive: 0 72% 41%;
+  --destructive-foreground: 0 0% 98%;
+  --destructive-text: 0 72% 41%;
+  --warning: 38 92% 50%;
+  --warning-foreground: 38 92% 16%;
+  --warning-text: 38 92% 26%;
+  --success: 142 71% 45%;
+  --success-foreground: 142 71% 16%;
+  --success-text: 142 71% 26%;
+  --border: 240 5.9% 90%;
+  --input: 240 5.9% 90%;
+  --ring: 142.1 76.2% 36.3%;
+  /* Data-table surfaces and grid line. */
+  --tp-table-row: 240 4.8% 96.5%;
+  --tp-table-row-hover: 240 4.8% 92.2%;
+  --tp-table-row-nested: 240 4.8% 92.2%;
+  --tp-table-row-nested-hover: 240 4.8% 88.8%;
+  --tp-table-grid-line: 240 5.9% 76%;
+}
+
+/* TestPlanIt brand palette: Orbit Purple #8559E9, Purple-grey #4B445B,
+   Ink #1F1A2E, Lilac tint #F4F2F8, White. */
+.purple {
+  --background: 0 0% 100%;
+  --foreground: 255 27.8% 14.1%; /* Ink */
+  --card: 0 0% 100%;
+  --card-foreground: 255 27.8% 14.1%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 255 27.8% 14.1%;
+  --primary: 258.3 76.6% 63.1%; /* Orbit Purple */
+  --primary-foreground: 0 0% 100%;
+  --secondary: 260 30% 96.1%; /* Lilac tint */
+  --secondary-foreground: 258.3 14.5% 31.2%; /* Purple-grey */
+  --muted: 260 30% 96.1%;
+  --muted-foreground: 258 12% 42%; /* 6.1:1 on bg, 5.5:1 on muted, 4.6:1 on a hovered nested row */
+  --accent: 260 30% 96.1%;
+  --accent-foreground: 255 27.8% 14.1%;
+  --destructive: 0 72% 41%;
+  --destructive-foreground: 210 20% 98%;
+  --destructive-text: 0 72% 41%;
+  --warning: 38 92% 50%;
+  --warning-foreground: 38 92% 16%;
+  --warning-text: 38 92% 26%;
+  --success: 142 71% 45%;
+  --success-foreground: 142 71% 16%;
+  --success-text: 142 71% 26%;
+  --border: 258 18% 90%;
+  --input: 258 18% 90%;
+  --ring: 258.3 76.6% 63.1%; /* tracks --primary */
+  /* Data-table surfaces and grid line. */
+  --tp-table-row: 260 30% 96.5%;
+  --tp-table-row-hover: 260 24% 92.5%;
+  --tp-table-row-nested: 260 24% 92.5%;
+  --tp-table-row-nested-hover: 260 20% 89%;
+  --tp-table-grid-line: 258 14% 76%;
+}
+
+/*
+ * Accessible theme — opt-in, WCAG 2.2 AA presentation tuning.
+ * A high-contrast, light-based palette plus a small override layer that
+ * enforces the presentation success criteria app-wide WITHOUT editing any
+ * component or disturbing the other themes (it only applies under .accessible).
+ */
+.accessible {
+  --background: 0 0% 100%;
+  --foreground: 222.2 84% 4.9%;
+  --card: 0 0% 100%;
+  --card-foreground: 222.2 84% 4.9%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 222.2 84% 4.9%;
+  --primary: 222.2 47.4% 11.2%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 210 40% 94%;
+  --secondary-foreground: 222.2 47.4% 11.2%;
+  --muted: 210 40% 94%;
+  --muted-foreground: 215 20% 30%; /* ~7:1 on white — passes even at reduced opacity */
+  --accent: 210 40% 92%;
+  --accent-foreground: 222.2 47.4% 11.2%;
+  --destructive: 0 72% 38%;
+  --destructive-foreground: 0 0% 100%;
+  --destructive-text: 0 72% 38%; /* already ink-safe at 7.5:1 on white — same as the fill */
+  --warning: 38 92% 28%;
+  --warning-foreground: 0 0% 100%;
+  --warning-text: 38 92% 28%; /* already ink-safe at 6.0:1 */
+  --success: 142 60% 28%;
+  --success-foreground: 0 0% 100%;
+  --success-text: 142 60% 28%; /* already ink-safe at 6.0:1 */
+  --border: 215 16% 47%; /* dark enough for 3:1 non-text contrast (1.4.11) */
+  --input: 215 16% 40%;
+  --ring: 217 91% 40%; /* strong, clearly visible focus indicator */
+  --radius: 0.5rem;
+  color-scheme: light;
+  /* Data-table surfaces and grid line. Rows sit at the page background so
+     text keeps the theme's full contrast ratio; the grid line and the hover
+     state carry the row structure instead of a tinted fill. The states are
+     stepped harder than in the other themes — against a white row a subtle
+     tint is not a usable hover cue for someone who needs high contrast. */
+  --tp-table-row: var(--background);
+  --tp-table-row-hover: 214 20% 76%;
+  --tp-table-row-nested: 214 20% 86%;
+  --tp-table-row-nested-hover: 214 20% 68%;
+  --tp-table-grid-line: var(--border);
+}
+
+/*
+ * Accessible Dark theme — the dark-mode counterpart of .accessible.
+ * A high-contrast dark palette that meets the same WCAG 2.2 AA presentation
+ * criteria (every text pair >=4.5:1, UI/border/focus >=3:1) so users who need
+ * a dark UI (e.g. light sensitivity) still get a conformant option. Class name
+ * is "accessibledark" so the Theme enum -> lowercase -> class convention holds.
+ */
+.accessibledark {
+  --background: 222 47% 9%;
+  --foreground: 210 40% 98%;
+  --card: 222 47% 11%;
+  --card-foreground: 210 40% 98%;
+  --popover: 222 47% 11%;
+  --popover-foreground: 210 40% 98%;
+  --primary: 210 40% 96%;
+  --primary-foreground: 222 47% 11%;
+  --secondary: 217 33% 24%;
+  --secondary-foreground: 210 40% 98%;
+  --muted: 217 33% 20%;
+  --muted-foreground: 215 25% 78%; /* ~10.6:1 on bg, 7.7:1 on muted */
+  --accent: 217 33% 26%;
+  --accent-foreground: 210 40% 98%;
+  --destructive: 0 65% 45%; /* white text 6.0:1, 3.1:1 vs bg */
+  --destructive-foreground: 0 0% 100%;
+  --destructive-text: 0 94% 82%; /* the fill is only 3.1:1 as ink; this is 9.9:1 */
+  --warning: 38 92% 60%;
+  --warning-foreground: 38 92% 12%;
+  --warning-text: 38 92% 60%; /* 10.1:1 as ink — same as the fill */
+  --success: 142 60% 30%; /* white text 5.4:1, 3.5:1 vs bg */
+  --success-foreground: 0 0% 100%;
+  --success-text: 142 60% 60%; /* the fill is only 3.5:1 as ink; this is 10.1:1 */
+  --border: 215 20% 48%; /* 4.0:1 non-text contrast (1.4.11) */
+  --input: 215 20% 52%;
+  --ring: 210 90% 72%; /* bright, clearly visible focus indicator on dark */
+  --radius: 0.5rem;
+  color-scheme: dark;
+  /* Data-table surfaces and grid line. Mirrors the light accessible theme:
+     rows sit at the page background so text keeps the theme's full contrast
+     ratio, and the states are stepped harder than in the other themes so the
+     hover cue stays visible. */
+  --tp-table-row: var(--background);
+  --tp-table-row-hover: 220 25% 26%;
+  --tp-table-row-nested: 220 25% 19%;
+  --tp-table-row-nested-hover: 220 25% 32%;
+  --tp-table-grid-line: var(--border);
+}
+
+/* Override layer — the part that actually enforces conformance.
+   Applies to both accessible variants (light + dark). */
+:is(.accessible, .accessibledark) [class*="text-muted-foreground/"] {
+  /* 1.4.3 Contrast: neutralize the opacity modifiers that drop muted text below 4.5:1 */
+  color: hsl(var(--muted-foreground)) !important;
+}
+:is(.accessible, .accessibledark) [class*="text-primary/"] {
+  /* 1.4.3 Contrast: same problem on de-emphasized primary text (e.g. breadcrumb links) */
+  color: hsl(var(--primary)) !important;
+}
+
+/* `--success` and `--warning` are fill colours: tuned so white reads on top of
+   them. Used as ink on a light page they are 2.3:1 and 2.1:1. Every theme
+   therefore publishes a `*-text` token, and the bare utilities read that
+   instead, which fixes all ~86 call sites without touching a single one — and
+   without touching the fills, so the solid badges and tinted surfaces are
+   unchanged.
+   
+   These MUST stay inside `@layer utilities`. Tailwind emits the stylesheet's
+   own utilities layer after its generated one, so at equal specificity these
+   still win over `.text-success` — but a variant form like
+   `hover:text-foreground` adds a pseudo-class and so outranks them, which is
+   the behaviour the call sites expect. Unlayered, these beat EVERY variant
+   (unlayered styles outrank any layer regardless of specificity) and a badge
+   carrying `text-warning hover:text-foreground` would never change on hover.
+   
+   Variant forms of these two utilities compile to their own selectors and are
+   NOT covered here — `[&>svg]:text-warning` and the like use
+   `text-warning-text` at the call site instead. */
+@layer utilities {
+  .text-success {
+    color: hsl(var(--success-text));
+  }
+  .text-warning {
+    color: hsl(var(--warning-text));
+  }
+  .text-destructive {
+    color: hsl(var(--destructive-text));
+  }
+}
+:is(.accessible, .accessibledark)
+  :is(
+    button,
+    [role="button"],
+    [role="switch"],
+    [role="checkbox"],
+    a,
+    summary,
+    input[type="color"]
+  ) {
+  /* 2.5.8 Target Size: 24px minimum hit area */
+  min-height: 1.5rem;
+  min-width: 1.5rem;
+}
+:is(.accessible, .accessibledark) :focus-visible {
+  /* 2.4.7 Focus Visible: consistent, high-contrast focus ring */
+  outline: 2px solid hsl(var(--ring)) !important;
+  outline-offset: 2px;
+}
+html:not(.accessible):not(.accessibledark) [data-status-bar] {
+  /* The bar scrolls (see overflow-x-auto on the element) once its segments hit
+     their 4px floor. At 10px tall a native scrollbar would be most of the bar,
+     so hide it here — the segments are links, so keyboard users still reach
+     every one and focus scrolls it into view, and the counts below the bar
+     carry the totals regardless. The accessible themes keep their scrollbar:
+     the rule below grows the bar to 24px, where one fits. */
+  scrollbar-width: none;
+}
+html:not(.accessible):not(.accessibledark)
+  [data-status-bar]::-webkit-scrollbar {
+  display: none;
+}
+:is(.accessible, .accessibledark) [data-status-bar] {
+  /* 2.5.8 Target Size: every segment of a status bar links to a case, so each
+     one is a target, but the bar is 10px tall and a segment can be a few
+     pixels wide. Under these themes the bar grows to the 24px minimum and
+     scrolls instead of clipping the segments that no longer fit. Widths stay
+     proportional above the minimum; below it segments stop shrinking, so a run
+     with many cases trades an exact-width bar for reachable targets. */
+  height: 1.5rem;
+  overflow-x: auto;
+}
+:is(.accessible, .accessibledark) [data-status-bar] > * {
+  min-width: 1.5rem !important;
+}
+:is(.accessible, .accessibledark) [data-status-surface] {
+  /* 1.4.3 Contrast: statuses, tags and result colours are picked by admins, so
+     no fixed foreground is safe on them — white on the seeded green is 2.95:1.
+     The element supplies --status-surface-fg (black or white, whichever
+     contrasts better; see utils/contrastingTextColor.ts) and only the
+     accessible themes consume it, so the brand themes keep their own text
+     colour. !important because the colour is set inline alongside the
+     background. */
+  color: var(--status-surface-fg) !important;
+}
+:is(.accessible, .accessibledark) [data-review-status] {
+  /* Review-decision badges paint with theme tokens, not admin-chosen hexes,
+     so the readable foreground is known per theme rather than computed at
+     render time: each accessible theme's paired *-foreground token is the
+     black/white pick contrastingTextColor.ts makes for that theme's
+     background value (e.g. --warning flips from dark amber in .accessible
+     to light amber in .accessibledark, so its foreground flips white →
+     near-black). Publishing it as --status-surface-fg lets the badge reuse
+     the [data-status-surface] consumption rule above. */
+  --status-surface-fg: hsl(var(--primary-foreground));
+}
+:is(.accessible, .accessibledark) [data-review-status="approved"] {
+  --status-surface-fg: hsl(var(--success-foreground));
+}
+:is(.accessible, .accessibledark) [data-review-status="changes_requested"] {
+  --status-surface-fg: hsl(var(--warning-foreground));
+}
+:is(.accessible, .accessibledark) [data-review-status="rejected"] {
+  --status-surface-fg: hsl(var(--destructive-foreground));
+}
+:is(.accessible, .accessibledark) [data-review-status="cancelled"] {
+  --status-surface-fg: hsl(var(--background));
+}
+
+/* Style the close button specifically for the TestRunCaseDetails sheet */
+.test-run-details-sheet > button.absolute.end-4.top-4 {
+  background-color: hsl(var(--primary-foreground));
+  color: hsl(var(--primary));
+}
+
+.test-run-details-sheet > button.absolute.end-4.top-4:hover {
+  background-color: hsl(
+    var(--primary-foreground) / 0.9
+  ); /* Optional: Adjust hover */
+}
+
+@layer base {
+  * {
+    border-color: hsl(var(--border));
+  }
+  body {
+    background-color: hsl(var(--background));
+    color: hsl(var(--foreground));
+  }
+}
+
+/* Data-table row surfaces and grid.
+
+   Colours come from the --tp-table-* theme tokens defined in each theme block
+   above, alongside --tp-grid-line-color and the --tp-tooltip-* tokens.
+   They are separate tokens rather than --card/--muted because those equal
+   --background in the dark theme, which would leave the fill invisible.
+
+   The surfaces are opaque so a pinned cell can reuse the exact same colour and
+   still hide the row scrolling underneath it. */
+.table-row-surface {
+  background-color: hsl(var(--tp-table-row));
+}
+
+.table-row-surface-nested {
+  /* A nested row is a percentage tint of its parent's surface (mixed toward the
+     foreground) rather than a separately-tuned colour, so sub-rows read as a
+     shade of their parent consistently across every theme. */
+  background-color: color-mix(
+    in srgb,
+    hsl(var(--tp-table-row)),
+    hsl(var(--foreground)) 8%
+  );
+}
+
+.table-row-surface-hover:hover {
+  background-color: hsl(var(--tp-table-row-hover));
+}
+
+.table-row-surface-nested-hover:hover {
+  background-color: hsl(var(--tp-table-row-nested-hover));
+}
+
+/* A pinned cell paints its own opaque fill so the row cannot show through it,
+   which would otherwise leave it behind when the row is hovered. */
+.table-row-surface-hover:hover .table-row-surface {
+  background-color: hsl(var(--tp-table-row-hover));
+}
+
+.table-row-surface-nested-hover:hover .table-row-surface-nested {
+  background-color: hsl(var(--tp-table-row-nested-hover));
+}
+
+/* A selected row (e.g. a cluster picked as a filter) is the row surface mixed
+   toward the primary colour, so it reads in every theme; the pinned cell takes
+   the same fill for the reason given above. Hover deepens the mix slightly. */
+.table-row-surface-selected,
+.table-row-surface-selected .table-row-surface {
+  background-color: color-mix(
+    in srgb,
+    hsl(var(--tp-table-row)),
+    hsl(var(--primary)) 22%
+  );
+}
+
+.table-row-surface-selected:hover,
+.table-row-surface-selected:hover .table-row-surface {
+  background-color: color-mix(
+    in srgb,
+    hsl(var(--tp-table-row)),
+    hsl(var(--primary)) 30%
+  );
+}
+
+/* One colour on both axes so row dividers and column separators match: the row
+   itself (div-based table), its cells' inline-end borders, and the bottom
+   border below. The divider has to be drawn on the cells for DataTable, whose
+   border-separate table never paints <tr> borders. */
+.table-row-divider,
+.table-row-divider > td,
+.table-row-divider [role="cell"] {
+  border-color: hsl(var(--tp-table-grid-line));
+}
+
+.table-row-divider > td {
+  border-bottom-width: 1px;
+  border-bottom-style: solid;
+}
+
+tbody > tr:last-child.table-row-divider > td {
+  border-bottom-width: 0;
+}
+
+/* Keep the divider around a nested group tied to the same percentage tint as
+   the nested fill: the dividers between sub-rows (and the sub-rows' own column
+   separators) plus the boundary from a parent row into its first sub-row, so a
+   parent and its children read as one cohesive block instead of being split by
+   the full-strength grid line. */
+.table-row-surface-nested.table-row-divider,
+.table-row-surface-nested.table-row-divider > td,
+.table-row-surface-nested.table-row-divider [role="cell"] {
+  border-color: color-mix(
+    in srgb,
+    hsl(var(--tp-table-row)),
+    hsl(var(--foreground)) 16%
+  );
+}
+
+.table-row-divider:has(+ .table-row-surface-nested),
+.table-row-divider:has(+ .table-row-surface-nested) > td,
+.table-row-divider:has(+ .table-row-surface-nested) [role="cell"] {
+  border-bottom-color: color-mix(
+    in srgb,
+    hsl(var(--tp-table-row)),
+    hsl(var(--foreground)) 16%
+  );
+}
+
+/* Search result highlighting - outside @layer to override browser defaults */
+mark {
+  background-color: hsl(var(--warning) / 0.3);
+  color: inherit;
+  padding-inline: 0.25rem;
+  border-radius: 0.125rem;
+}
+
+.dark mark,
+.accessibledark mark {
+  background-color: hsl(var(--warning) / 0.45);
+}
+
+/* Tooltip specific styles using CSS variables */
+.gantt-tooltip {
+  background-color: var(--tp-tooltip-bg);
+  color: var(--tp-tooltip-text);
+  border: 1px solid var(--tp-tooltip-border);
+}
+
+/* Compact prose styles for TextFromJson component */
+.compact-prose .prose p {
+  margin-top: 0.25rem;
+  margin-bottom: 0.25rem;
+}
+
+.compact-prose .prose:first-child p:first-child {
+  margin-top: 0;
+}
+
+.compact-prose .prose:last-child p:last-child {
+  margin-bottom: 0;
+}
+
+.compact-prose .ProseMirror p {
+  margin-top: 0.25rem;
+  margin-bottom: 0.25rem;
+}
+
+.compact-prose .ProseMirror p:first-child {
+  margin-top: 0;
+}
+
+.compact-prose .ProseMirror p:last-child {
+  margin-bottom: 0;
+}
+
+/* Remove extra spacing from first and last paragraphs in all TipTap editors */
+.ProseMirror p:first-child {
+  margin-top: 0;
+}
+
+.ProseMirror p:last-child {
+  margin-bottom: 0;
+}
+
+/* Strip the backticks @tailwindcss/typography injects around inline <code>,
+ * and give it a theme-aware background so it stays legible in both modes.
+ * Scoped to inline code only — pre > code keeps its code-block styling. */
+.prose code::before,
+.prose code::after {
+  content: none;
+}
+
+.prose :not(pre) > code {
+  background-color: hsl(var(--foreground) / 0.1);
+  color: hsl(var(--foreground));
+  padding: 0.125rem 0.375rem;
+  border-radius: 0.25rem;
+  font-weight: 500;
+  font-size: 0.875em;
+}
+
+/* Firefox-specific fixes for resizable panels */
+@-moz-document url-prefix() {
+  /* Prevent text selection during drag in Firefox */
+  [data-panel-resize-handle-enabled="true"] {
+    -moz-user-select: none !important;
+    user-select: none !important;
+  }
+
+  /* Ensure proper pointer events during drag */
+  [data-panel-group]:has([data-resize-handle-state="drag"]) * {
+    pointer-events: none !important;
+  }
+
+  [data-panel-resize-handle-enabled="true"] {
+    pointer-events: auto !important;
+  }
+
+  /* Fix for iframe interference in Firefox */
+  [data-panel-group]:has([data-resize-handle-state="drag"]) iframe {
+    pointer-events: none !important;
+  }
+}
+
+/* react-resizable-panels v4 renders each panel with overflow:visible (v3 clipped).
+   A panel collapsed to size 0 therefore still shows its content, because flex
+   items keep a min-width:auto (min-content) and spill out of the 0-width panel.
+   Restore v3's clipping so collapsing actually hides content. The resize handle
+   sits outside the panel and popovers/menus render in portals, so this only
+   affects in-panel content (in-panel scrolling stays on the inner wrapper).
+   Uses !important to win over the library's inline style. */
+[data-panel] {
+  overflow: hidden !important;
+}

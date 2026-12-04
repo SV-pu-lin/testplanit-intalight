@@ -1,0 +1,228 @@
+import type { Session } from "next-auth";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// getUserWithRole reads baseClient.user.findUnique; getEnhancedDb delegates to
+// getAuthDb. Mock both off the v3 client module.
+vi.mock("~/lib/zenstack", () => ({
+  baseClient: { user: { findUnique: vi.fn() } },
+  getAuthDb: vi.fn((user) => ({ _user: user })),
+}));
+
+import { baseClient, getAuthDb } from "~/lib/zenstack";
+import { getEnhancedDb, getUserWithRole } from "./utils";
+
+const mockDb = baseClient as unknown as {
+  user: {
+    findUnique: ReturnType<typeof vi.fn>;
+  };
+};
+
+describe("Auth Utils", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  describe("getUserWithRole", () => {
+    it("should return user with role and rolePermissions", async () => {
+      const mockUser = {
+        id: "user-123",
+        email: "test@example.com",
+        name: "Test User",
+        role: {
+          id: 1,
+          name: "Admin",
+          rolePermissions: [
+            { id: 1, permission: "READ" },
+            { id: 2, permission: "WRITE" },
+          ],
+        },
+      };
+
+      mockDb.user.findUnique.mockResolvedValue(mockUser);
+
+      const result = await getUserWithRole("user-123");
+
+      expect(result).toEqual(mockUser);
+      expect(mockDb.user.findUnique).toHaveBeenCalledWith({
+        where: { id: "user-123" },
+        include: {
+          role: {
+            include: {
+              rolePermissions: true,
+            },
+          },
+        },
+      });
+    });
+
+    it("should return null when user not found", async () => {
+      mockDb.user.findUnique.mockResolvedValue(null);
+
+      const result = await getUserWithRole("non-existent-user");
+
+      expect(result).toBeNull();
+    });
+
+    it("should return user without role if no role assigned", async () => {
+      const mockUser = {
+        id: "user-123",
+        email: "test@example.com",
+        name: "Test User",
+        role: null,
+      };
+
+      mockDb.user.findUnique.mockResolvedValue(mockUser);
+
+      const result = await getUserWithRole("user-123");
+
+      expect(result).toEqual(mockUser);
+      expect(result?.role).toBeNull();
+    });
+
+    it("should include empty rolePermissions when role has none", async () => {
+      const mockUser = {
+        id: "user-123",
+        email: "test@example.com",
+        name: "Test User",
+        role: {
+          id: 1,
+          name: "Guest",
+          rolePermissions: [],
+        },
+      };
+
+      mockDb.user.findUnique.mockResolvedValue(mockUser);
+
+      const result = await getUserWithRole("user-123");
+
+      expect(result?.role?.rolePermissions).toEqual([]);
+    });
+  });
+
+  describe("getEnhancedDb", () => {
+    it("should return enhanced database for valid session", async () => {
+      const mockUser = {
+        id: "user-123",
+        email: "test@example.com",
+        name: "Test User",
+        role: {
+          id: 1,
+          name: "Admin",
+          rolePermissions: [{ id: 1, permission: "READ" }],
+        },
+      };
+
+      mockDb.user.findUnique.mockResolvedValue(mockUser);
+
+      const session: Session = {
+        user: {
+          id: "user-123",
+          email: "test@example.com",
+        },
+        expires: new Date(Date.now() + 3600000).toISOString(),
+      };
+
+      const result = await getEnhancedDb(session);
+
+      expect(getAuthDb).toHaveBeenCalledWith(mockUser);
+      expect(result).toBeDefined();
+    });
+
+    it("should throw error when session is null", async () => {
+      await expect(getEnhancedDb(null)).rejects.toThrow("Unauthorized");
+    });
+
+    it("should throw error when session user is undefined", async () => {
+      const session = {
+        expires: new Date(Date.now() + 3600000).toISOString(),
+      } as Session;
+
+      await expect(getEnhancedDb(session)).rejects.toThrow("Unauthorized");
+    });
+
+    it("should throw error when session user id is missing", async () => {
+      const session = {
+        user: {
+          email: "test@example.com",
+        },
+        expires: new Date(Date.now() + 3600000).toISOString(),
+      } as Session;
+
+      await expect(getEnhancedDb(session)).rejects.toThrow("Unauthorized");
+    });
+
+    it("should throw error when user not found in database", async () => {
+      mockDb.user.findUnique.mockResolvedValue(null);
+
+      const session: Session = {
+        user: {
+          id: "non-existent-user",
+          email: "test@example.com",
+        },
+        expires: new Date(Date.now() + 3600000).toISOString(),
+      };
+
+      await expect(getEnhancedDb(session)).rejects.toThrow("User not found");
+    });
+
+    it("should pass user context to ZenStack enhance", async () => {
+      const mockUser = {
+        id: "user-456",
+        email: "admin@example.com",
+        name: "Admin User",
+        role: {
+          id: 2,
+          name: "SuperAdmin",
+          rolePermissions: [
+            { id: 1, permission: "READ" },
+            { id: 2, permission: "WRITE" },
+            { id: 3, permission: "DELETE" },
+          ],
+        },
+      };
+
+      mockDb.user.findUnique.mockResolvedValue(mockUser);
+
+      const session: Session = {
+        user: {
+          id: "user-456",
+          email: "admin@example.com",
+        },
+        expires: new Date(Date.now() + 3600000).toISOString(),
+      };
+
+      await getEnhancedDb(session);
+
+      expect(getAuthDb).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: "user-456",
+          role: expect.objectContaining({
+            name: "SuperAdmin",
+          }),
+        })
+      );
+    });
+
+    it("should handle database errors gracefully", async () => {
+      mockDb.user.findUnique.mockRejectedValue(
+        new Error("Database connection failed")
+      );
+
+      const session: Session = {
+        user: {
+          id: "user-123",
+          email: "test@example.com",
+        },
+        expires: new Date(Date.now() + 3600000).toISOString(),
+      };
+
+      await expect(getEnhancedDb(session)).rejects.toThrow(
+        "Database connection failed"
+      );
+    });
+  });
+});

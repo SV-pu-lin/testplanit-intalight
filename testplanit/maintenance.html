@@ -1,0 +1,497 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Scheduled Maintenance - TestPlanIt</title>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+
+      @keyframes blob {
+        0%,
+        100% {
+          transform: translate(0, 0) scale(1);
+        }
+        33% {
+          transform: translate(30px, -50px) scale(1.1);
+        }
+        66% {
+          transform: translate(-20px, 20px) scale(0.9);
+        }
+      }
+
+      body {
+        font-family:
+          -apple-system, BlinkMacSystemFont, "Segoe UI", "Roboto", "Oxygen",
+          "Ubuntu", "Cantarell", sans-serif;
+        background: linear-gradient(
+          to bottom right,
+          #ffffff,
+          rgba(245, 240, 255, 0.3),
+          rgba(237, 229, 255, 0.4)
+        );
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 40px 20px;
+        position: relative;
+      }
+
+      body::before,
+      body::after {
+        content: "";
+        position: absolute;
+        border-radius: 50%;
+        filter: blur(80px);
+        opacity: 0.3;
+        animation: blob 7s infinite;
+        z-index: -1;
+      }
+
+      body::before {
+        top: -10%;
+        right: -10%;
+        width: 320px;
+        height: 320px;
+        background: #ddd0ff;
+      }
+
+      body::after {
+        bottom: -10%;
+        left: -10%;
+        width: 320px;
+        height: 320px;
+        background: #c7a7f6;
+        animation-delay: 2s;
+      }
+
+      .container {
+        background: white;
+        border-radius: 24px;
+        box-shadow: 0 20px 60px rgba(0, 0, 0, 0.1);
+        max-width: 700px;
+        width: 100%;
+        padding: 56px 48px;
+        text-align: center;
+        position: relative;
+        border: 1px solid rgba(133, 89, 233, 0.1);
+      }
+
+      .brand-header {
+        --logo-h: 56px;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        width: fit-content;
+        margin: 0 auto 32px;
+      }
+
+      .logo {
+        display: block;
+        height: var(--logo-h);
+        width: auto;
+      }
+
+      .status-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        background: linear-gradient(
+          to right,
+          rgba(133, 89, 233, 0.1),
+          rgba(171, 135, 241, 0.1)
+        );
+        color: #6a47d0;
+        padding: 8px 16px;
+        border-radius: 9999px;
+        font-size: 14px;
+        font-weight: 600;
+        margin-bottom: 24px;
+        border: 1px solid rgba(133, 89, 233, 0.2);
+      }
+
+      .status-badge.warning {
+        background: linear-gradient(
+          to right,
+          rgba(245, 158, 11, 0.1),
+          rgba(251, 191, 36, 0.1)
+        );
+        color: #b45309;
+        border-color: rgba(245, 158, 11, 0.3);
+      }
+
+      .clock-icon {
+        font-size: 20px;
+      }
+
+      h1 {
+        font-size: 32px;
+        font-weight: 700;
+        color: #111827;
+        margin-bottom: 16px;
+        line-height: 1.2;
+      }
+
+      .subtitle {
+        font-size: 18px;
+        line-height: 1.6;
+        color: #6b7280;
+        margin-bottom: 32px;
+      }
+
+      .info-box {
+        background: linear-gradient(to bottom right, #f5f0ff, #ede5ff);
+        border-left: 4px solid #8559e9;
+        padding: 24px;
+        margin: 32px 0;
+        text-align: left;
+        border-radius: 12px;
+      }
+
+      .info-box.warning {
+        background: linear-gradient(to bottom right, #fffbeb, #fef3c7);
+        border-left-color: #f59e0b;
+      }
+
+      .info-box p {
+        margin-bottom: 12px;
+        font-size: 16px;
+        color: #374151;
+        line-height: 1.6;
+      }
+
+      .info-box p:last-child {
+        margin-bottom: 0;
+      }
+
+      .info-box strong {
+        color: #6a47d0;
+      }
+
+      .info-box.warning strong {
+        color: #b45309;
+      }
+
+      .time-info {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .time-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+
+      .time-label {
+        font-weight: 500;
+        color: #6b7280;
+      }
+
+      .time-value {
+        font-weight: 600;
+        color: #111827;
+      }
+
+      .footer {
+        margin-top: 48px;
+        padding-top: 32px;
+        border-top: 1px solid #e5e7eb;
+        font-size: 14px;
+        color: #6b7280;
+      }
+
+      .footer a {
+        color: #8559e9;
+        text-decoration: none;
+        font-weight: 500;
+        transition: color 0.2s ease;
+      }
+
+      .footer a:hover {
+        color: #6a47d0;
+      }
+
+      .language-sections {
+        text-align: left;
+        margin-top: 32px;
+        padding-top: 32px;
+        border-top: 1px solid #e5e7eb;
+      }
+
+      .language-section {
+        margin-bottom: 24px;
+        padding-bottom: 24px;
+        border-bottom: 1px solid #f3f4f6;
+      }
+
+      .language-section:last-child {
+        margin-bottom: 0;
+        padding-bottom: 0;
+        border-bottom: none;
+      }
+
+      .language-label {
+        font-size: 12px;
+        font-weight: 600;
+        color: #9ca3af;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        margin-bottom: 8px;
+      }
+
+      .language-title {
+        font-size: 18px;
+        font-weight: 600;
+        color: #374151;
+        margin-bottom: 4px;
+      }
+
+      .language-text {
+        font-size: 14px;
+        color: #6b7280;
+        line-height: 1.5;
+      }
+
+      @media (max-width: 640px) {
+        .container {
+          padding: 40px 28px;
+        }
+
+        .brand-header {
+          --logo-h: 40px;
+        }
+
+        h1 {
+          font-size: 26px;
+        }
+
+        .subtitle {
+          font-size: 16px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <div class="brand-header">
+        <svg
+          class="logo"
+          xmlns="http://www.w3.org/2000/svg"
+          role="img"
+          aria-label="TestPlanIt"
+          viewBox="0 -929 6729 1160"
+        >
+          <g transform="translate(0 -929) scale(17.57) translate(-8 -27)">
+            <defs>
+              <mask
+                id="m"
+                maskUnits="userSpaceOnUse"
+                x="0"
+                y="0"
+                width="120"
+                height="120"
+              >
+                <rect width="120" height="120" fill="#fff" />
+                <path
+                  d="M8 60A52 11 0 0 0 112 60"
+                  transform="rotate(-30 60 60)"
+                  fill="none"
+                  stroke="#000"
+                  stroke-width="19"
+                />
+              </mask>
+            </defs>
+            <circle cx="60" cy="60" r="30" fill="#8559E9" mask="url(#m)" />
+            <path
+              d="M60 49A52 11 0 1 0 112 60"
+              transform="rotate(-30 60 60)"
+              fill="none"
+              stroke="#8559E9"
+              stroke-width="9"
+              stroke-linecap="round"
+            />
+          </g>
+          <path
+            transform="translate(2056 0)"
+            fill="#4B445B"
+            d="M544 -698V-585H358V0H218V-585H32V-698ZM1037 -235H632Q637 -175 674 -141Q711 -107 765 -107Q843 -107 876 -174H1027Q1003 -94 935 -42Q867 9 768 9Q688 9 624 -26Q561 -62 526 -127Q490 -192 490 -277Q490 -363 525 -428Q560 -493 623 -528Q686 -563 768 -563Q847 -563 910 -529Q972 -495 1006 -432Q1041 -370 1041 -289Q1041 -259 1037 -235ZM896 -329Q895 -383 857 -416Q819 -448 764 -448Q712 -448 676 -416Q641 -385 633 -329ZM1093 -175H1234Q1238 -143 1266 -122Q1293 -101 1334 -101Q1374 -101 1396 -117Q1419 -133 1419 -158Q1419 -185 1392 -198Q1364 -212 1304 -228Q1242 -243 1202 -259Q1163 -275 1134 -308Q1106 -341 1106 -397Q1106 -443 1132 -481Q1159 -519 1208 -541Q1258 -563 1325 -563Q1424 -563 1483 -514Q1542 -464 1548 -380H1414Q1411 -413 1386 -432Q1362 -452 1321 -452Q1283 -452 1262 -438Q1242 -424 1242 -399Q1242 -371 1270 -356Q1298 -342 1357 -327Q1417 -312 1456 -296Q1495 -280 1524 -246Q1552 -213 1553 -158Q1553 -110 1526 -72Q1500 -34 1450 -12Q1401 9 1335 9Q1267 9 1213 -16Q1159 -40 1128 -82Q1096 -124 1093 -175ZM1781 -439V-171Q1781 -143 1794 -130Q1808 -118 1840 -118H1905V0H1817Q1640 0 1640 -172V-691H1781V-554H1905V-439ZM2243 -268H2126V0H1986V-698H2243Q2324 -698 2381 -670Q2438 -642 2466 -593Q2495 -544 2495 -482Q2495 -426 2468 -377Q2442 -328 2386 -298Q2329 -268 2243 -268ZM2351 -482Q2351 -584 2237 -584H2126V-381H2237Q2295 -381 2323 -408Q2351 -434 2351 -482ZM2715 -691V-171Q2715 -143 2728 -130Q2742 -118 2774 -118H2839V0H2751Q2574 0 2574 -172V-691ZM3270 0V-111L3262 -135V-330Q3262 -385 3228 -415Q3195 -446 3127 -446Q3081 -446 3037 -432Q2993 -417 2962 -393L2909 -493Q2954 -526 3016 -544Q3079 -561 3145 -561Q3268 -561 3335 -503Q3402 -444 3402 -322V0ZM3098 7Q3034 7 2988 -14Q2941 -36 2916 -73Q2891 -111 2891 -159Q2891 -207 2914 -244Q2937 -281 2989 -303Q3040 -324 3124 -324H3280V-236H3136Q3073 -236 3051 -215Q3029 -195 3029 -165Q3029 -131 3055 -112Q3082 -92 3129 -92Q3174 -92 3210 -112Q3246 -133 3262 -174L3285 -97Q3266 -47 3219 -20Q3171 7 3098 7ZM4045 -325V0H3905V-306Q3905 -372 3872 -408Q3839 -443 3782 -443Q3724 -443 3691 -408Q3657 -372 3657 -306V0H3517V-554H3657V-485Q3685 -521 3729 -542Q3772 -562 3824 -562Q3923 -562 3984 -500Q4045 -437 4045 -325ZM4298 -698V0H4158V-698ZM4549 -439V-171Q4549 -143 4563 -130Q4576 -118 4608 -118H4673V0H4585Q4408 0 4408 -172V-691H4549V-554H4673V-439Z"
+          />
+        </svg>
+      </div>
+
+      <div class="status-badge" id="statusBadge">
+        <span class="clock-icon">🔧</span>
+        <span id="statusText">Scheduled Maintenance</span>
+      </div>
+
+      <h1 id="mainTitle">Scheduled Maintenance</h1>
+
+      <p class="subtitle" id="mainSubtitle">
+        We're currently performing scheduled maintenance to improve your
+        experience. We'll be back online shortly.
+      </p>
+
+      <div class="info-box" id="infoBox">
+        <div class="time-info">
+          <div class="time-row">
+            <span class="time-label" id="startedLabel">Started:</span>
+            <span class="time-value" id="startedTime">--</span>
+          </div>
+          <div class="time-row">
+            <span class="time-label" id="remainingLabel">Time remaining:</span>
+            <span class="time-value" id="remainingTime">--</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="language-sections">
+        <div class="language-section">
+          <div class="language-label">Espanol</div>
+          <div class="language-title">Mantenimiento programado</div>
+          <div class="language-text">
+            Estamos realizando un mantenimiento programado para mejorar su
+            experiencia. Volveremos a estar en linea en breve.
+          </div>
+        </div>
+        <div class="language-section">
+          <div class="language-label">Francais</div>
+          <div class="language-title">Maintenance programmee</div>
+          <div class="language-text">
+            Nous effectuons actuellement une maintenance programmee pour
+            ameliorer votre experience. Nous serons de retour en ligne sous peu.
+          </div>
+        </div>
+      </div>
+
+      <div class="footer">
+        <p>
+          Questions? Contact us at
+          <a href="mailto:support@testplanit.com">support@testplanit.com</a>
+        </p>
+        <p style="margin-top: 16px">
+          &copy; 2026 TestPlanIt. Open Source Test Management.
+        </p>
+      </div>
+    </div>
+
+    <script>
+      // Configuration - loaded from maintenance-config.json
+      let config = {
+        startTime: new Date().toISOString(),
+        expectedDuration: 30,
+      };
+
+      // Load config from JSON file
+      async function loadConfig() {
+        try {
+          const response = await fetch("/maintenance.json");
+          if (response.ok) {
+            const data = await response.json();
+            if (data.startTime) config.startTime = data.startTime;
+            if (data.expectedDuration)
+              config.expectedDuration = data.expectedDuration;
+          }
+        } catch (e) {
+          console.log("Using default maintenance config");
+        }
+        updateDisplay();
+      }
+
+      const translations = {
+        en: {
+          started: "Started:",
+          remaining: "Time remaining:",
+          overdue:
+            "Maintenance is taking longer than expected. Thank you for your patience.",
+          statusOverdue: "Taking Longer Than Expected",
+        },
+        es: {
+          started: "Iniciado:",
+          remaining: "Tiempo restante:",
+          overdue:
+            "El mantenimiento esta tardando mas de lo esperado. Gracias por su paciencia.",
+          statusOverdue: "Tardando mas de lo esperado",
+        },
+        fr: {
+          started: "Commence:",
+          remaining: "Temps restant:",
+          overdue:
+            "La maintenance prend plus de temps que prevu. Merci de votre patience.",
+          statusOverdue: "Prend plus de temps que prevu",
+        },
+        de: {
+          started: "Gestartet:",
+          remaining: "Verbleibende Zeit:",
+          overdue:
+            "Die Wartung dauert langer als erwartet. Vielen Dank fur Ihre Geduld.",
+          statusOverdue: "Dauert langer als erwartet",
+        },
+        pt: {
+          started: "Iniciado:",
+          remaining: "Tempo restante:",
+          overdue:
+            "A manutencao esta demorando mais do que o esperado. Obrigado pela sua paciencia.",
+          statusOverdue: "Demorando mais do que o esperado",
+        },
+      };
+
+      function formatTime(date) {
+        return date.toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+        });
+      }
+
+      function formatDuration(minutes) {
+        if (minutes <= 0) return "0 min";
+        if (minutes < 60) return `${Math.ceil(minutes)} min`;
+        const hours = Math.floor(minutes / 60);
+        const mins = Math.ceil(minutes % 60);
+        return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
+      }
+
+      function updateDisplay() {
+        const startDate = new Date(config.startTime);
+        const expectedEnd = new Date(
+          startDate.getTime() + config.expectedDuration * 60 * 1000
+        );
+        const now = new Date();
+        const remainingMs = expectedEnd - now;
+        const remainingMinutes = remainingMs / (60 * 1000);
+
+        // Update started time
+        document.getElementById("startedTime").textContent =
+          formatTime(startDate);
+
+        // Check if overdue
+        if (remainingMinutes <= 0) {
+          // Show overdue state
+          document.getElementById("statusBadge").classList.add("warning");
+          document.getElementById("statusText").textContent =
+            translations.en.statusOverdue;
+          document.getElementById("infoBox").classList.add("warning");
+          document.getElementById("remainingLabel").textContent = "";
+          document.getElementById("remainingTime").textContent =
+            translations.en.overdue;
+        } else {
+          // Show normal countdown
+          document.getElementById("remainingTime").textContent =
+            formatDuration(remainingMinutes);
+        }
+      }
+
+      // Load config and start updates
+      loadConfig();
+
+      // Update every minute
+      setInterval(updateDisplay, 60000);
+    </script>
+  </body>
+</html>

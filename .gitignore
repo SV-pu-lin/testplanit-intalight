@@ -1,0 +1,83 @@
+# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+
+# dependencies
+**/node_modules
+/.pnp
+.pnp.js
+.yarn/install-state.gz
+
+# testing
+**/coverage/
+
+# next.js
+**/.next/
+/out/
+
+# production
+/build
+
+# misc
+.DS_Store
+*.pem
+
+# debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# local env files
+.env*.local
+testplanit/.npmrc
+
+# vercel
+.vercel
+
+# typescript
+*.tsbuildinfo
+next-env.d.ts
+.env
+testplanit/.env.development
+testplanit/.env.production
+testplanit/.env*
+!testplanit/.env.example
+!testplanit/.env.e2e.example
+test/reports/*
+testplanit/node_modules/*
+testplanit/test/reports/*
+
+# Test files
+testplanit/.env.test
+testplanit/test-results/**
+testplanit/playwright-report/**
+**/.auth/**
+
+# AI Agent Configuration (developers can maintain their own local versions)
+CLAUDE.md
+# `next dev` (16.3+) auto-generates and upserts these at the Next project root.
+AGENTS.md
+.cursorrules
+**/.cursorrules
+.*-mcp/**
+**/.claude/**
+
+testplanit/zenstack-output/**
+testplanit/docker-data/**
+
+testplanit/test/test-data/Testmo Exports/*
+testplanit/test-data/tpi*test*
+testplanit/backups/*
+
+*cases/*
+**/.planning/*
+demo/
+.planning/**
+
+# Local-only planning artifacts — scoping notes / audit reports that
+# stay on the author's machine alongside `.planning/`.
+.localization-audit*
+
+.idea/testplanit/prisma/seedMcpDemo.ts
+
+# Vitest 5 artifact directory
+.vitest/
+docs/.eslintcache

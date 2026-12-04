@@ -1,0 +1,88 @@
+# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+
+# dependencies
+node_modules/
+.pnp
+.pnp.js
+.yarn/install-state.gz
+
+# testing
+coverage/
+
+# next.js
+**/.next/
+out/
+
+# production
+build/
+dist/
+
+# misc
+.DS_Store
+*.pem
+
+# debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# local env files
+.env*.local
+.env.production
+.env.production.*
+
+# vercel
+.vercel
+
+# customer-specific docker configurations
+docker-compose.*.yml
+!docker-compose.dev.yml
+!docker-compose.yml
+!docker-compose.prod.yml
+!docker-compose.e2e.yml
+!docker-compose.minio-migration.yml
+nginx.*.conf
+!nginx.conf
+
+# typescript
+*.tsbuildinfo
+next-env.d.ts
+.env
+test/reports/*
+
+# next-intl
+messages/*.d.json.ts
+
+# version file (generated at build time)
+.env.production.local
+public/version.json
+
+# E2E tests
+e2e/.auth/
+e2e/playwright-report/
+e2e/test-results/
+.env.e2e
+
+# Accessibility scan (e2e/a11y) — never commit results, seeded fixtures, or reports
+e2e/a11y/results/
+e2e/a11y/.a11y-fixtures.json
+e2e/a11y/playwright-report/
+e2e/a11y/test-results/
+
+# ZenStack v3 generated ORM client (produced by `zenstack generate` / postinstall)
+/zenstack/
+/~schema.prisma
+
+# DB backups
+backups/
+
+app/api/.audit-route-inventory.txt
+app/api/.bearer-token-audit-inventory.txt
+app/actions/.audit-action-inventory.txt
+lib/.queue-add-inventory.md
+
+# Local nginx overrides (custom error pages, etc.): keep the README + *.example
+# tracked; the operator's real *.conf and pages stay local and untracked.
+/nginx-local/*
+!/nginx-local/README.md
+!/nginx-local/*.example

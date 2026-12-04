@@ -1,0 +1,2431 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { RefreshTokenRevokedError } from "../errors";
+import { GitHubAdapter } from "./GitHubAdapter";
+
+// Mock global fetch
+const mockFetch = vi.fn();
+global.fetch = mockFetch;
+
+describe("GitHubAdapter", () => {
+  let adapter: GitHubAdapter;
+
+  const mockGitHubIssue = {
+    number: 42,
+    title: "Test Issue",
+    body: "This is a test issue description",
+    state: "open",
+    html_url: "https://github.com/testowner/testrepo/issues/42",
+    created_at: "2024-01-15T10:00:00Z",
+    updated_at: "2024-01-15T12:00:00Z",
+    user: {
+      login: "reporter-user",
+      email: "reporter@example.com",
+    },
+    assignee: {
+      login: "assignee-user",
+      email: "assignee@example.com",
+    },
+    labels: [{ name: "bug" }, { name: "priority:high" }],
+    repository_url: "https://api.github.com/repos/testowner/testrepo",
+  };
+
+  const mockSearchResponse = {
+    total_count: 2,
+    incomplete_results: false,
+    items: [
+      mockGitHubIssue,
+      {
+        ...mockGitHubIssue,
+        number: 43,
+        title: "Another Issue",
+        html_url: "https://github.com/testowner/testrepo/issues/43",
+      },
+    ],
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    adapter = new GitHubAdapter({
+      repository: "testowner/testrepo",
+      provider: "GITHUB",
+    });
+  });
+
+  describe("getCapabilities", () => {
+    it("should return correct capabilities for GitHub", () => {
+      const capabilities = adapter.getCapabilities();
+
+      expect(capabilities).toEqual({
+        createIssue: true,
+        updateIssue: true,
+        linkIssue: true,
+        syncIssue: true,
+        searchIssues: true,
+        webhooks: true,
+        customFields: false,
+        attachments: false,
+        linkedIssues: true,
+        comments: true,
+        milestones: { kinds: ["RELEASE"], webhooks: true },
+      });
+    });
+  });
+
+  describe("authenticate", () => {
+    it("should authenticate successfully with valid PAT", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ login: "testuser" }),
+      });
+
+      await adapter.authenticate({
+        type: "api_key",
+        apiKey: "ghp_valid_token",
+      });
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        "https://api.github.com/user",
+        expect.objectContaining({
+          headers: expect.objectContaining({
+            "Content-Type": "application/json",
+            Authorization: "token ghp_valid_token",
+          }),
+        })
+      );
+    });
+
+    it("should throw error for invalid authentication type", async () => {
+      await expect(
+        adapter.authenticate({
+          type: "basic",
+          username: "u",
+          password: "p",
+        })
+      ).rejects.toThrow(
+        "GitHub adapter only supports OAuth and Personal Access Token authentication"
+      );
+    });
+
+    it("should authenticate successfully with an OAuth access token", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ login: "oauth-user" }),
+      });
+
+      await adapter.authenticate({
+        type: "oauth",
+        accessToken: "gho_oauth_token",
+      });
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        "https://api.github.com/user",
+        expect.objectContaining({
+          headers: expect.objectContaining({
+            Authorization: "Bearer gho_oauth_token",
+          }),
+        })
+      );
+    });
+
+    it("should throw when OAuth access token is missing", async () => {
+      await expect(adapter.authenticate({ type: "oauth" })).rejects.toThrow(
+        "GitHub OAuth authentication requires an access token"
+      );
+    });
+
+    it("should throw error when PAT is missing", async () => {
+      await expect(
+        adapter.authenticate({
+          type: "api_key",
+        })
+      ).rejects.toThrow(
+        "Personal Access Token is required for GitHub authentication"
+      );
+    });
+
+    it("should throw error for invalid PAT", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 401,
+        statusText: "Unauthorized",
+        text: () => Promise.resolve("Bad credentials"),
+      });
+
+      await expect(
+        adapter.authenticate({
+          type: "api_key",
+          apiKey: "invalid_token",
+        })
+      ).rejects.toThrow();
+    });
+
+    it("hits the GitHub Enterprise Server base URL when provided in config", async () => {
+      // Construction-time baseUrl (the IntegrationManager spreads
+      // settings.baseUrl into the adapter config when getAdapter runs).
+      const ghesAdapter = new GitHubAdapter({
+        repository: "testowner/testrepo",
+        provider: "GITHUB",
+        baseUrl: "https://github.example.com/api/v3",
+      });
+
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ login: "testuser" }),
+      });
+
+      await ghesAdapter.authenticate({
+        type: "api_key",
+        apiKey: "ghp_valid_token",
+      });
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        "https://github.example.com/api/v3/user",
+        expect.any(Object)
+      );
+    });
+
+    it("hits the GHES base URL when provided via authData (fallback path)", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ login: "testuser" }),
+      });
+
+      await adapter.authenticate({
+        type: "api_key",
+        apiKey: "ghp_valid_token",
+        baseUrl: "https://github.example.com/api/v3",
+      });
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        "https://github.example.com/api/v3/user",
+        expect.any(Object)
+      );
+    });
+
+    it("normalizes a trailing slash on the GHES base URL", async () => {
+      const ghesAdapter = new GitHubAdapter({
+        repository: "testowner/testrepo",
+        provider: "GITHUB",
+        baseUrl: "https://github.example.com/api/v3/",
+      });
+
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ login: "testuser" }),
+      });
+
+      await ghesAdapter.authenticate({
+        type: "api_key",
+        apiKey: "ghp_valid_token",
+      });
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        "https://github.example.com/api/v3/user",
+        expect.any(Object)
+      );
+    });
+  });
+
+  describe("OAuth", () => {
+    const oauthAdapter = () =>
+      new GitHubAdapter({
+        provider: "GITHUB",
+        clientId: "client-123",
+        clientSecret: "secret-456",
+        redirectUri:
+          "https://app.example.com/api/integrations/oauth/github/callback",
+      });
+
+    it("advertises OAuth support", () => {
+      expect(oauthAdapter().supportsOAuth).toBe(true);
+    });
+
+    it("builds the github.com authorization URL with client id, scope, and state", () => {
+      const url = new URL(oauthAdapter().getAuthorizationUrl("state-xyz"));
+      expect(url.origin + url.pathname).toBe(
+        "https://github.com/login/oauth/authorize"
+      );
+      expect(url.searchParams.get("client_id")).toBe("client-123");
+      expect(url.searchParams.get("redirect_uri")).toBe(
+        "https://app.example.com/api/integrations/oauth/github/callback"
+      );
+      expect(url.searchParams.get("scope")).toBe("repo read:user");
+      expect(url.searchParams.get("state")).toBe("state-xyz");
+    });
+
+    it("derives the GHES web host for the authorization URL", () => {
+      const ghes = new GitHubAdapter({
+        provider: "GITHUB",
+        clientId: "c",
+        clientSecret: "s",
+        redirectUri: "https://app/cb",
+        baseUrl: "https://github.example.com/api/v3",
+      });
+      const url = new URL(ghes.getAuthorizationUrl("st"));
+      expect(url.origin + url.pathname).toBe(
+        "https://github.example.com/login/oauth/authorize"
+      );
+    });
+
+    it("exchanges an authorization code for an access token", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ access_token: "gho_new_token" }),
+      });
+
+      const tokens = await oauthAdapter().exchangeCodeForTokens("auth-code");
+
+      expect(tokens.accessToken).toBe("gho_new_token");
+      const [calledUrl, options] = mockFetch.mock.calls[0];
+      expect(calledUrl).toBe("https://github.com/login/oauth/access_token");
+      expect(options.method).toBe("POST");
+      const body = JSON.parse(options.body);
+      expect(body).toMatchObject({
+        client_id: "client-123",
+        client_secret: "secret-456",
+        code: "auth-code",
+      });
+    });
+
+    it("throws when the token exchange returns an error payload", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            error: "bad_verification_code",
+            error_description: "The code is invalid.",
+          }),
+      });
+
+      await expect(
+        oauthAdapter().exchangeCodeForTokens("bad-code")
+      ).rejects.toThrow("The code is invalid.");
+    });
+  });
+
+  describe("OAuth token refresh", () => {
+    const oauthAdapter = () =>
+      new GitHubAdapter({
+        provider: "GITHUB",
+        clientId: "client-123",
+        clientSecret: "secret-456",
+        redirectUri:
+          "https://app.example.com/api/integrations/oauth/github/callback",
+      });
+
+    it("keeps the refresh token and expiry the code exchange returns", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            access_token: "ghu_token",
+            expires_in: 28800,
+            refresh_token: "ghr_token",
+            refresh_token_expires_in: 15811200,
+          }),
+      });
+
+      const tokens = await oauthAdapter().exchangeCodeForTokens("auth-code");
+
+      expect(tokens.refreshToken).toBe("ghr_token");
+      expect(tokens.expiresAt).toBeInstanceOf(Date);
+      expect(tokens.expiresAt!.getTime() - Date.now()).toBeGreaterThan(
+        28000 * 1000
+      );
+    });
+
+    it("renews the token pair with the refresh token", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            access_token: "ghu_next",
+            expires_in: 28800,
+            refresh_token: "ghr_next",
+          }),
+      });
+
+      const tokens = await oauthAdapter().refreshTokens("ghr_old");
+
+      const [calledUrl, options] = mockFetch.mock.calls[0];
+      expect(calledUrl).toBe("https://github.com/login/oauth/access_token");
+      expect(JSON.parse(options.body)).toEqual({
+        client_id: "client-123",
+        client_secret: "secret-456",
+        grant_type: "refresh_token",
+        refresh_token: "ghr_old",
+      });
+      expect(tokens).toMatchObject({
+        accessToken: "ghu_next",
+        refreshToken: "ghr_next",
+      });
+      expect(tokens.expiresAt).toBeInstanceOf(Date);
+    });
+
+    it("refreshes against the GHES web host", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ access_token: "t" }),
+      });
+      const ghes = new GitHubAdapter({
+        provider: "GITHUB",
+        clientId: "c",
+        clientSecret: "s",
+        redirectUri: "https://app/cb",
+        baseUrl: "https://github.example.com/api/v3",
+      });
+
+      await ghes.refreshTokens("rt");
+
+      expect(mockFetch.mock.calls[0][0]).toBe(
+        "https://github.example.com/login/oauth/access_token"
+      );
+    });
+
+    it("reports a dead refresh token as RefreshTokenRevokedError", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            error: "bad_refresh_token",
+            error_description:
+              "The refresh token passed is incorrect or expired.",
+          }),
+      });
+
+      await expect(
+        oauthAdapter().refreshTokens("ghr_dead")
+      ).rejects.toBeInstanceOf(RefreshTokenRevokedError);
+    });
+
+    it("does not call a transport failure invalid_grant", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 503,
+        text: () => Promise.resolve("upstream unavailable"),
+      });
+
+      await expect(oauthAdapter().refreshTokens("ghr")).rejects.toThrow(
+        /^Failed to refresh tokens: upstream unavailable$/
+      );
+    });
+  });
+
+  describe("getIssueTypes (labels as the designation vocabulary)", () => {
+    beforeEach(async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ login: "testuser" }),
+      });
+      await adapter.authenticate({
+        type: "api_key",
+        apiKey: "ghp_valid_token",
+      });
+      mockFetch.mockClear();
+    });
+
+    it("serves repository labels in the issue-type shape, id === name", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () =>
+          Promise.resolve([
+            { name: "epic", color: "ff0000" },
+            { name: "requirement", color: "00ff00" },
+          ]),
+      });
+
+      const issueTypes = await adapter.getIssueTypes("testrepo");
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        "https://api.github.com/repos/testowner/testrepo/labels?per_page=100&page=1",
+        expect.anything()
+      );
+      expect(issueTypes).toEqual([
+        { id: "epic", name: "epic" },
+        { id: "requirement", name: "requirement" },
+      ]);
+    });
+
+    it("resolves a full owner/repo project ref over the configured repository", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve([{ name: "epic", color: "ff0000" }]),
+      });
+
+      await adapter.getIssueTypes("otherowner/otherrepo");
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        "https://api.github.com/repos/otherowner/otherrepo/labels?per_page=100&page=1",
+        expect.anything()
+      );
+    });
+
+    it("pages past a full first page and stops on a short one", async () => {
+      const fullPage = Array.from({ length: 100 }, (_, i) => ({
+        name: `label-${i}`,
+        color: "cccccc",
+      }));
+      mockFetch
+        .mockResolvedValueOnce({
+          ok: true,
+          json: () => Promise.resolve(fullPage),
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: () => Promise.resolve([{ name: "tail", color: "cccccc" }]),
+        });
+
+      const issueTypes = await adapter.getIssueTypes("testrepo");
+
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+      expect(issueTypes).toHaveLength(101);
+      expect(issueTypes[100]).toEqual({ id: "tail", name: "tail" });
+    });
+
+    it("throws when no repository can be resolved", async () => {
+      const bare = new GitHubAdapter({ provider: "GITHUB" });
+      await expect(bare.getIssueTypes("")).rejects.toThrow(
+        "Repository not configured"
+      );
+    });
+  });
+
+  describe("createIssue", () => {
+    beforeEach(async () => {
+      // Authenticate first
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ login: "testuser" }),
+      });
+      await adapter.authenticate({ type: "api_key", apiKey: "ghp_test_token" });
+    });
+
+    it("should create an issue successfully", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve(mockGitHubIssue),
+      });
+
+      const result = await adapter.createIssue({
+        title: "Test Issue",
+        description: "This is a test issue description",
+        projectId: "testowner/testrepo",
+        labels: ["bug"],
+      });
+
+      expect(mockFetch).toHaveBeenLastCalledWith(
+        "https://api.github.com/repos/testowner/testrepo/issues",
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify({
+            title: "Test Issue",
+            body: "This is a test issue description",
+            labels: ["bug"],
+            assignees: undefined,
+          }),
+        })
+      );
+
+      expect(result).toEqual({
+        id: "42",
+        key: "#42",
+        title: "Test Issue",
+        description: "This is a test issue description",
+        status: "open",
+        priority: undefined,
+        assignee: {
+          id: "assignee-user",
+          name: "assignee-user",
+          email: "assignee@example.com",
+        },
+        reporter: {
+          id: "reporter-user",
+          name: "reporter-user",
+          email: "reporter@example.com",
+        },
+        labels: ["bug", "priority:high"],
+        customFields: {
+          _github_owner: "testowner",
+          _github_repo: "testrepo",
+        },
+        createdAt: new Date("2024-01-15T10:00:00Z"),
+        updatedAt: new Date("2024-01-15T12:00:00Z"),
+        url: "https://github.com/testowner/testrepo/issues/42",
+      });
+    });
+
+    it("keeps each label's colour beside the label names", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            ...mockGitHubIssue,
+            labels: [
+              { name: "bug", color: "d73a4a" },
+              { name: "docs", color: "0075ca" },
+              "plain",
+            ],
+          }),
+      });
+
+      const result = await adapter.getIssue("#42");
+
+      expect(result.labels).toEqual(["bug", "docs", "plain"]);
+      expect(result.labelColors).toEqual({ bug: "d73a4a", docs: "0075ca" });
+    });
+
+    it("should create an issue with assignee", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve(mockGitHubIssue),
+      });
+
+      await adapter.createIssue({
+        title: "Test Issue",
+        projectId: "testowner/testrepo",
+        assigneeId: "some-user",
+      });
+
+      expect(mockFetch).toHaveBeenLastCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          body: expect.stringContaining('"assignees":["some-user"]'),
+        })
+      );
+    });
+
+    describe("without a configured repository (#671)", () => {
+      let adapterNoRepo: GitHubAdapter;
+
+      const respond = (body: unknown) => ({
+        ok: true,
+        json: () => Promise.resolve(body),
+      });
+
+      beforeEach(async () => {
+        adapterNoRepo = new GitHubAdapter({ provider: "GITHUB" });
+        mockFetch.mockResolvedValueOnce(respond({ login: "testuser" }));
+        await adapterNoRepo.authenticate({
+          type: "api_key",
+          apiKey: "ghp_test_token",
+        });
+        mockFetch.mockClear();
+      });
+
+      it("creates the issue in the linked project's owner/repo", async () => {
+        mockFetch.mockResolvedValueOnce(respond(mockGitHubIssue));
+
+        await adapterNoRepo.createIssue({
+          title: "Test Issue",
+          projectId: "testrepo",
+          externalProjectId: "testowner/testrepo",
+        });
+
+        expect(mockFetch).toHaveBeenCalledTimes(1);
+        expect(mockFetch.mock.calls[0][0]).toBe(
+          "https://api.github.com/repos/testowner/testrepo/issues"
+        );
+      });
+
+      it("keeps each project's repository separate on a shared adapter", async () => {
+        mockFetch
+          .mockResolvedValueOnce(respond(mockGitHubIssue))
+          .mockResolvedValueOnce(respond(mockGitHubIssue));
+
+        await adapterNoRepo.createIssue({
+          title: "First",
+          projectId: "repo-a",
+          externalProjectId: "owner/repo-a",
+        });
+        await adapterNoRepo.createIssue({
+          title: "Second",
+          projectId: "repo-b",
+          externalProjectId: "owner/repo-b",
+        });
+
+        expect(mockFetch.mock.calls.map((call) => call[0])).toEqual([
+          "https://api.github.com/repos/owner/repo-a/issues",
+          "https://api.github.com/repos/owner/repo-b/issues",
+        ]);
+      });
+
+      it("finds a short repository name among the accessible repositories", async () => {
+        mockFetch
+          .mockResolvedValueOnce(
+            respond([
+              { name: "other", full_name: "testowner/other" },
+              { name: "TestRepo", full_name: "testowner/TestRepo" },
+            ])
+          )
+          .mockResolvedValueOnce(respond(mockGitHubIssue));
+
+        await adapterNoRepo.createIssue({
+          title: "Test Issue",
+          projectId: "testrepo",
+        });
+
+        expect(mockFetch.mock.calls[0][0]).toContain("/user/repos?");
+        expect(mockFetch.mock.calls[1][0]).toBe(
+          "https://api.github.com/repos/testowner/TestRepo/issues"
+        );
+      });
+
+      it("reports a short name that matches no accessible repository", async () => {
+        mockFetch.mockResolvedValueOnce(respond([]));
+
+        await expect(
+          adapterNoRepo.createIssue({
+            title: "Test Issue",
+            projectId: "missing",
+          })
+        ).rejects.toThrow(
+          'GitHub repository "missing" was not found among the repositories this connection can access.'
+        );
+      });
+
+      it("reports a short name shared by several accessible repositories", async () => {
+        mockFetch.mockResolvedValueOnce(
+          respond([
+            { name: "app", full_name: "me/app" },
+            { name: "app", full_name: "my-org/app" },
+          ])
+        );
+
+        await expect(
+          adapterNoRepo.createIssue({ title: "Test Issue", projectId: "app" })
+        ).rejects.toThrow("(me/app, my-org/app)");
+      });
+    });
+  });
+
+  describe("updateIssue", () => {
+    beforeEach(async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ login: "testuser" }),
+      });
+      await adapter.authenticate({ type: "api_key", apiKey: "ghp_test_token" });
+    });
+
+    it("should update issue title", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () =>
+          Promise.resolve({ ...mockGitHubIssue, title: "Updated Title" }),
+      });
+
+      await adapter.updateIssue("42", { title: "Updated Title" });
+
+      expect(mockFetch).toHaveBeenLastCalledWith(
+        "https://api.github.com/repos/testowner/testrepo/issues/42",
+        expect.objectContaining({
+          method: "PATCH",
+          body: JSON.stringify({ title: "Updated Title" }),
+        })
+      );
+    });
+
+    it("should update issue status to closed", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ ...mockGitHubIssue, state: "closed" }),
+      });
+
+      await adapter.updateIssue("42", { status: "closed" });
+
+      expect(mockFetch).toHaveBeenLastCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          body: JSON.stringify({ state: "closed" }),
+        })
+      );
+    });
+
+    it("should map 'done' status to closed", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ ...mockGitHubIssue, state: "closed" }),
+      });
+
+      await adapter.updateIssue("42", { status: "done" });
+
+      expect(mockFetch).toHaveBeenLastCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          body: JSON.stringify({ state: "closed" }),
+        })
+      );
+    });
+
+    it("should update multiple fields", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve(mockGitHubIssue),
+      });
+
+      await adapter.updateIssue("42", {
+        title: "New Title",
+        description: "New description",
+        labels: ["enhancement"],
+      });
+
+      expect(mockFetch).toHaveBeenLastCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          body: JSON.stringify({
+            title: "New Title",
+            body: "New description",
+            labels: ["enhancement"],
+          }),
+        })
+      );
+    });
+  });
+
+  describe("getIssue", () => {
+    beforeEach(async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ login: "testuser" }),
+      });
+      await adapter.authenticate({ type: "api_key", apiKey: "ghp_test_token" });
+    });
+
+    it("should get issue by number", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve(mockGitHubIssue),
+      });
+
+      const result = await adapter.getIssue("42");
+
+      expect(mockFetch).toHaveBeenLastCalledWith(
+        "https://api.github.com/repos/testowner/testrepo/issues/42",
+        expect.any(Object)
+      );
+      expect(result.id).toBe("42");
+      expect(result.title).toBe("Test Issue");
+    });
+
+    it("should get issue with # prefix", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve(mockGitHubIssue),
+      });
+
+      await adapter.getIssue("#42");
+
+      expect(mockFetch).toHaveBeenLastCalledWith(
+        "https://api.github.com/repos/testowner/testrepo/issues/42",
+        expect.any(Object)
+      );
+    });
+
+    it("should get issue with full repo context", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve(mockGitHubIssue),
+      });
+
+      await adapter.getIssue("otherowner/otherrepo#123");
+
+      expect(mockFetch).toHaveBeenLastCalledWith(
+        "https://api.github.com/repos/otherowner/otherrepo/issues/123",
+        expect.any(Object)
+      );
+    });
+
+    it("should throw error when repository not configured", async () => {
+      const adapterNoRepo = new GitHubAdapter({ provider: "GITHUB" });
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ login: "testuser" }),
+      });
+      await adapterNoRepo.authenticate({
+        type: "api_key",
+        apiKey: "ghp_test_token",
+      });
+
+      await expect(adapterNoRepo.getIssue("42")).rejects.toThrow(
+        "GitHub repository not configured"
+      );
+    });
+  });
+
+  describe("getLinkedIssues", () => {
+    const mockSubIssuesResponse = [
+      {
+        id: 1234567,
+        number: 42,
+        title: "Sub one",
+        html_url: "https://github.com/testowner/testrepo/issues/42",
+      },
+      {
+        id: 1234568,
+        number: 43,
+        title: "Sub two",
+        html_url: "https://github.com/testowner/testrepo/issues/43",
+      },
+    ];
+
+    const mockTimelineResponse = [
+      { event: "labeled", actor: { login: "u" } },
+      {
+        event: "cross-referenced",
+        actor: { login: "u" },
+        source: {
+          type: "issue",
+          issue: {
+            id: 9876543,
+            number: 99,
+            repository: { full_name: "acme/other-repo" },
+          },
+        },
+      },
+      { event: "closed", actor: { login: "u" } },
+    ];
+
+    beforeEach(async () => {
+      mockFetch.mockReset();
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ login: "testuser" }),
+      });
+      await adapter.authenticate({ type: "api_key", apiKey: "ghp_test_token" });
+      // Disable retry + rate-limit in this suite. We're testing the
+      // sub_issues / timeline routing inside getLinkedIssues, not the
+      // BaseAdapter retry loop. With retries enabled, a single rejected
+      // mock would be re-fetched and consume the next mock in the queue
+      // (e.g., the one intended for the parallel timeline call), leading
+      // to wrong-call mock attribution. Retry behavior is covered by the
+      // BaseAdapter tests separately.
+      (adapter as any).maxRetries = 0;
+      (adapter as any).rateLimitDelay = 0;
+    });
+
+    afterEach(() => {
+      mockFetch.mockReset();
+    });
+
+    it("should return refs from both sub_issues and cross-referenced timeline events on the happy path", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve(mockSubIssuesResponse),
+      });
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve(mockTimelineResponse),
+      });
+
+      const result = await adapter.getLinkedIssues!("42");
+
+      expect(result).toHaveLength(3);
+      expect(result).toEqual(
+        expect.arrayContaining([
+          {
+            id: "1234567",
+            key: "#42",
+            linkType: "sub_issue",
+            direction: "outward",
+          },
+          {
+            id: "1234568",
+            key: "#43",
+            linkType: "sub_issue",
+            direction: "outward",
+          },
+          {
+            id: "9876543",
+            key: "#99",
+            linkType: "cross_referenced",
+            direction: "inward",
+          },
+        ])
+      );
+
+      const calledUrls = mockFetch.mock.calls.map((c) => c[0] as string);
+      expect(
+        calledUrls.some((u) =>
+          u.includes("/repos/testowner/testrepo/issues/42/sub_issues")
+        )
+      ).toBe(true);
+      expect(
+        calledUrls.some((u) =>
+          u.includes("/repos/testowner/testrepo/issues/42/timeline")
+        )
+      ).toBe(true);
+    });
+
+    it("should send GitHub Accept and X-GitHub-Api-Version headers on both sub_issues and timeline fetches", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve(mockSubIssuesResponse),
+      });
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve(mockTimelineResponse),
+      });
+
+      await adapter.getLinkedIssues!("42");
+
+      const subIssuesCall = mockFetch.mock.calls.find((c) =>
+        (c[0] as string).includes("/sub_issues")
+      );
+      const timelineCall = mockFetch.mock.calls.find((c) =>
+        (c[0] as string).includes("/timeline")
+      );
+      expect(subIssuesCall).toBeDefined();
+      expect(timelineCall).toBeDefined();
+      const subHeaders = (subIssuesCall![1] as RequestInit).headers as Record<
+        string,
+        string
+      >;
+      const timelineHeaders = (timelineCall![1] as RequestInit)
+        .headers as Record<string, string>;
+      expect(subHeaders["Accept"]).toBe("application/vnd.github+json");
+      expect(subHeaders["X-GitHub-Api-Version"]).toBe("2022-11-28");
+      expect(timelineHeaders["Accept"]).toBe("application/vnd.github+json");
+      expect(timelineHeaders["X-GitHub-Api-Version"]).toBe("2022-11-28");
+    });
+
+    it("should return only sub_issues entries when timeline call fails with 503 and log at error level", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve(mockSubIssuesResponse),
+      });
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 503,
+        statusText: "Service Unavailable",
+        text: () => Promise.resolve("Service Unavailable"),
+      });
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      const result = await adapter.getLinkedIssues!("42");
+
+      expect(result).toHaveLength(2);
+      expect(result.every((r) => r.linkType === "sub_issue")).toBe(true);
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      const firstArg = errorSpy.mock.calls[0].join(" ");
+      expect(firstArg).toContain("[GitHubAdapter]");
+      expect(firstArg).toContain("timeline");
+      errorSpy.mockRestore();
+    });
+
+    it("should return only cross-referenced entries when sub_issues call fails with 403 and log at warn level", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 403,
+        statusText: "Forbidden",
+        text: () => Promise.resolve("Forbidden"),
+      });
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve(mockTimelineResponse),
+      });
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      const result = await adapter.getLinkedIssues!("42");
+
+      expect(result).toHaveLength(1);
+      expect(result[0].linkType).toBe("cross_referenced");
+      expect(result[0].direction).toBe("inward");
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      const firstArg = warnSpy.mock.calls[0].join(" ");
+      expect(firstArg).toContain("[GitHubAdapter]");
+      expect(firstArg).toContain("sub_issues");
+      warnSpy.mockRestore();
+    });
+
+    it("should return [] and log error twice when both sub_issues and timeline fail with 5xx", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 502,
+        statusText: "Bad Gateway",
+        text: () => Promise.resolve("Bad Gateway"),
+      });
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 502,
+        statusText: "Bad Gateway",
+        text: () => Promise.resolve("Bad Gateway"),
+      });
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      const result = await adapter.getLinkedIssues!("42");
+
+      expect(result).toEqual([]);
+      expect(errorSpy).toHaveBeenCalledTimes(2);
+      errorSpy.mockRestore();
+    });
+
+    it("should return only cross-referenced entries when sub_issues raises a network error", async () => {
+      mockFetch.mockRejectedValueOnce(new Error("network ECONNRESET"));
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve(mockTimelineResponse),
+      });
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      const result = await adapter.getLinkedIssues!("42");
+
+      expect(result).toHaveLength(1);
+      expect(result[0].linkType).toBe("cross_referenced");
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      const firstArg = errorSpy.mock.calls[0].join(" ");
+      expect(firstArg).toContain("[GitHubAdapter]");
+      expect(firstArg).toContain("sub_issues");
+      errorSpy.mockRestore();
+    });
+
+    it("should filter timeline events to only cross-referenced ones", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve([]),
+      });
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () =>
+          Promise.resolve([
+            { event: "labeled", actor: { login: "u" } },
+            {
+              event: "cross-referenced",
+              actor: { login: "u" },
+              source: {
+                type: "issue",
+                issue: { id: 1, number: 1 },
+              },
+            },
+            { event: "closed", actor: { login: "u" } },
+          ]),
+      });
+
+      const result = await adapter.getLinkedIssues!("42");
+
+      expect(result).toHaveLength(1);
+      expect(result[0]).toEqual({
+        id: "1",
+        key: "#1",
+        linkType: "cross_referenced",
+        direction: "inward",
+      });
+    });
+
+    it("should parse owner/repo#number form for both sub_issues and timeline URLs", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve([]),
+      });
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve([]),
+      });
+
+      await adapter.getLinkedIssues!("acme/widgets#42");
+
+      const calledUrls = mockFetch.mock.calls.map((c) => c[0] as string);
+      expect(
+        calledUrls.some((u) =>
+          u.includes("/repos/acme/widgets/issues/42/sub_issues")
+        )
+      ).toBe(true);
+      expect(
+        calledUrls.some((u) =>
+          u.includes("/repos/acme/widgets/issues/42/timeline")
+        )
+      ).toBe(true);
+    });
+
+    it("should use configured owner/repo and the issue number when issueId starts with #", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve([]),
+      });
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve([]),
+      });
+
+      await adapter.getLinkedIssues!("#42");
+
+      const calledUrls = mockFetch.mock.calls.map((c) => c[0] as string);
+      expect(
+        calledUrls.some((u) =>
+          u.includes("/repos/testowner/testrepo/issues/42/sub_issues")
+        )
+      ).toBe(true);
+      expect(
+        calledUrls.some((u) =>
+          u.includes("/repos/testowner/testrepo/issues/42/timeline")
+        )
+      ).toBe(true);
+    });
+
+    it("should reject owner/repo/sub#number forms with slashes in the repo segment", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve([]),
+      });
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve([]),
+      });
+
+      await adapter.getLinkedIssues!("acme/foo/bar#42");
+
+      const calledUrls = mockFetch.mock.calls.map((c) => c[0] as string);
+      expect(
+        calledUrls.some((u) =>
+          u.includes("/repos/acme/foo/bar/issues/42/sub_issues")
+        )
+      ).toBe(false);
+      expect(
+        calledUrls.some((u) =>
+          u.includes("/repos/acme/foo/issues/bar#42/sub_issues")
+        )
+      ).toBe(false);
+    });
+
+    it("should fail soft on bare '#' input rather than building a malformed URL", async () => {
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      const result = await adapter.getLinkedIssues!("#");
+
+      expect(result).toEqual([]);
+      const calledUrls = mockFetch.mock.calls.map((c) => c[0] as string);
+      expect(calledUrls.some((u) => u.includes("/issues//sub_issues"))).toBe(
+        false
+      );
+      expect(warnSpy).toHaveBeenCalled();
+      const firstArg = warnSpy.mock.calls[0].join(" ");
+      expect(firstArg).toContain("[GitHubAdapter]");
+      expect(firstArg).toContain("getLinkedIssues");
+      warnSpy.mockRestore();
+    });
+
+    it("should fail soft on '#abc' (non-numeric) input rather than building a malformed URL", async () => {
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      const result = await adapter.getLinkedIssues!("#abc");
+
+      expect(result).toEqual([]);
+      const calledUrls = mockFetch.mock.calls.map((c) => c[0] as string);
+      expect(calledUrls.some((u) => u.includes("/issues/abc/sub_issues"))).toBe(
+        false
+      );
+      expect(warnSpy).toHaveBeenCalled();
+      const firstArg = warnSpy.mock.calls[0].join(" ");
+      expect(firstArg).toContain("[GitHubAdapter]");
+      expect(firstArg).toContain("getLinkedIssues");
+      warnSpy.mockRestore();
+    });
+  });
+
+  describe("getIssueComments", () => {
+    const mockGitHubCommentsResponse = [
+      {
+        id: 1,
+        body: "Looks good",
+        user: { login: "alice" },
+        created_at: "2026-01-01T00:00:00Z",
+      },
+      {
+        id: 2,
+        body: "Ship it",
+        user: { login: "bob" },
+        created_at: "2026-01-02T00:00:00Z",
+      },
+    ];
+
+    beforeEach(async () => {
+      mockFetch.mockReset();
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ login: "testuser" }),
+      });
+      await adapter.authenticate({ type: "api_key", apiKey: "ghp_test_token" });
+    });
+
+    afterEach(() => {
+      mockFetch.mockReset();
+    });
+
+    it("should request /repos/{owner}/{repo}/issues/{n}/comments using configured owner/repo for a numeric issueId", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve(mockGitHubCommentsResponse),
+      });
+
+      await adapter.getIssueComments!("42");
+
+      const lastCall = mockFetch.mock.calls[mockFetch.mock.calls.length - 1];
+      const calledUrl = lastCall[0] as string;
+      expect(calledUrl).toContain(
+        "/repos/testowner/testrepo/issues/42/comments"
+      );
+    });
+
+    it("should request /repos/{owner}/{repo}/issues/{n}/comments using owner/repo override for owner/repo#n form", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve([]),
+      });
+
+      await adapter.getIssueComments!("acme/widgets#42");
+
+      const lastCall = mockFetch.mock.calls[mockFetch.mock.calls.length - 1];
+      const calledUrl = lastCall[0] as string;
+      expect(calledUrl).toContain("/repos/acme/widgets/issues/42/comments");
+    });
+
+    it("walks every page of the comments endpoint", async () => {
+      (adapter as any).rateLimitDelay = 0;
+      const comments = (from: number, count: number) =>
+        Array.from({ length: count }, (_, i) => ({
+          id: from + i + 1,
+          body: `c${from + i + 1}`,
+          user: { login: "alice" },
+          created_at: "2026-01-01T00:00:00Z",
+        }));
+      mockFetch
+        .mockResolvedValueOnce({
+          ok: true,
+          json: () => Promise.resolve(comments(0, 100)),
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: () => Promise.resolve(comments(100, 1)),
+        });
+
+      const result = await adapter.getIssueComments!("42");
+
+      expect(result).toHaveLength(101);
+      expect(result[100].id).toBe("101");
+      const urls = mockFetch.mock.calls
+        .map((c: any[]) => c[0] as string)
+        .filter((u) => u.includes("/comments"));
+      expect(urls).toEqual([
+        "https://api.github.com/repos/testowner/testrepo/issues/42/comments?per_page=100&page=1",
+        "https://api.github.com/repos/testowner/testrepo/issues/42/comments?per_page=100&page=2",
+      ]);
+    });
+
+    it("should map all comments to IssueComment[] on the happy path", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve(mockGitHubCommentsResponse),
+      });
+
+      const result = await adapter.getIssueComments!("42");
+
+      expect(result).toEqual([
+        {
+          id: "1",
+          author: "alice",
+          body: "Looks good",
+          created: "2026-01-01T00:00:00Z",
+        },
+        {
+          id: "2",
+          author: "bob",
+          body: "Ship it",
+          created: "2026-01-02T00:00:00Z",
+        },
+      ]);
+    });
+
+    it("should fall back to 'Unknown' when user is missing or login is falsy", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () =>
+          Promise.resolve([
+            {
+              id: 10,
+              body: "no user",
+              created_at: "2026-01-03T00:00:00Z",
+            },
+            {
+              id: 11,
+              body: "blank login",
+              user: { login: "" },
+              created_at: "2026-01-04T00:00:00Z",
+            },
+          ]),
+      });
+
+      const result = await adapter.getIssueComments!("42");
+
+      expect(result).toHaveLength(2);
+      expect(result[0].author).toBe("Unknown");
+      expect(result[1].author).toBe("Unknown");
+    });
+
+    it("should return [] when response is empty array or non-array (e.g., null)", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve([]),
+      });
+
+      const result1 = await adapter.getIssueComments!("42");
+      expect(result1).toEqual([]);
+
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve(null),
+      });
+
+      const result2 = await adapter.getIssueComments!("42");
+      expect(result2).toEqual([]);
+    });
+
+    it("should skip malformed entries and keep valid ones", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () =>
+          Promise.resolve([
+            null,
+            {
+              id: 7,
+              body: "valid",
+              user: { login: "carol" },
+              created_at: "2026-01-05T00:00:00Z",
+            },
+          ]),
+      });
+
+      const result = await adapter.getIssueComments!("42");
+
+      expect(result).toHaveLength(1);
+      expect(result[0]).toEqual({
+        id: "7",
+        author: "carol",
+        body: "valid",
+        created: "2026-01-05T00:00:00Z",
+      });
+    });
+
+    it("should fail soft on 403 by returning [] and logging at warn level", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 403,
+        statusText: "Forbidden",
+        text: () => Promise.resolve("Forbidden"),
+      });
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      const result = await adapter.getIssueComments!("42");
+
+      expect(result).toEqual([]);
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      const firstArg = warnSpy.mock.calls[0].join(" ");
+      expect(firstArg).toContain("[GitHubAdapter]");
+      expect(firstArg).toContain("getIssueComments");
+      expect(firstArg).toContain("42");
+      warnSpy.mockRestore();
+    });
+
+    it("should fail soft on 404 by returning [] and logging at warn level", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        statusText: "Not Found",
+        text: () => Promise.resolve("Not Found"),
+      });
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      const result = await adapter.getIssueComments!("42");
+
+      expect(result).toEqual([]);
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      const firstArg = warnSpy.mock.calls[0].join(" ");
+      expect(firstArg).toContain("[GitHubAdapter]");
+      expect(firstArg).toContain("getIssueComments");
+      expect(firstArg).toContain("42");
+      warnSpy.mockRestore();
+    });
+
+    it("should fail soft on 5xx by returning [] and logging at error level", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 503,
+        statusText: "Service Unavailable",
+        text: () => Promise.resolve("Service Unavailable"),
+      });
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      const result = await adapter.getIssueComments!("42");
+
+      expect(result).toEqual([]);
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      const firstArg = errorSpy.mock.calls[0].join(" ");
+      expect(firstArg).toContain("[GitHubAdapter]");
+      expect(firstArg).toContain("getIssueComments");
+      expect(firstArg).toContain("42");
+      errorSpy.mockRestore();
+    });
+
+    it("should fail soft on network error by returning [] and logging at error level", async () => {
+      mockFetch.mockRejectedValueOnce(new Error("network ECONNRESET"));
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      const result = await adapter.getIssueComments!("42");
+
+      expect(result).toEqual([]);
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      const firstArg = errorSpy.mock.calls[0].join(" ");
+      expect(firstArg).toContain("[GitHubAdapter]");
+      expect(firstArg).toContain("getIssueComments");
+      expect(firstArg).toContain("42");
+      errorSpy.mockRestore();
+    });
+
+    it("should fail soft on bare '#' input rather than building a malformed URL", async () => {
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      const result = await adapter.getIssueComments!("#");
+
+      expect(result).toEqual([]);
+      const calledUrls = mockFetch.mock.calls.map((c) => c[0] as string);
+      expect(calledUrls.some((u) => u.includes("/issues//comments"))).toBe(
+        false
+      );
+      expect(errorSpy).toHaveBeenCalled();
+      const firstArg = errorSpy.mock.calls[0].join(" ");
+      expect(firstArg).toContain("[GitHubAdapter]");
+      expect(firstArg).toContain("getIssueComments");
+      errorSpy.mockRestore();
+    });
+
+    it("should fail soft on '#abc' (non-numeric) input rather than building a malformed URL", async () => {
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      const result = await adapter.getIssueComments!("#abc");
+
+      expect(result).toEqual([]);
+      const calledUrls = mockFetch.mock.calls.map((c) => c[0] as string);
+      expect(calledUrls.some((u) => u.includes("/issues/abc/comments"))).toBe(
+        false
+      );
+      expect(errorSpy).toHaveBeenCalled();
+      const firstArg = errorSpy.mock.calls[0].join(" ");
+      expect(firstArg).toContain("[GitHubAdapter]");
+      expect(firstArg).toContain("getIssueComments");
+      errorSpy.mockRestore();
+    });
+  });
+
+  describe("searchIssues", () => {
+    beforeEach(async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ login: "testuser" }),
+      });
+      await adapter.authenticate({ type: "api_key", apiKey: "ghp_test_token" });
+    });
+
+    it("should search issues with query", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve(mockSearchResponse),
+      });
+
+      const result = await adapter.searchIssues({
+        query: "bug",
+      });
+
+      expect(mockFetch).toHaveBeenLastCalledWith(
+        expect.stringContaining("https://api.github.com/search/issues"),
+        expect.any(Object)
+      );
+
+      // Verify query contains is:issue and repo filter
+      const url = mockFetch.mock.calls[mockFetch.mock.calls.length - 1][0];
+      expect(url).toContain("is%3Aissue"); // URL encoded "is:issue"
+      expect(url).toContain("repo%3Atestowner%2Ftestrepo"); // URL encoded "repo:testowner/testrepo"
+      expect(url).toContain("bug");
+
+      expect(result.issues).toHaveLength(2);
+      expect(result.total).toBe(2);
+      expect(result.hasMore).toBe(false);
+    });
+
+    it("fetches an issue by number for a '#42' query instead of searching", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve(mockGitHubIssue),
+      });
+
+      const result = await adapter.searchIssues({ query: "#42" });
+
+      expect(mockFetch).toHaveBeenLastCalledWith(
+        "https://api.github.com/repos/testowner/testrepo/issues/42",
+        expect.any(Object)
+      );
+      expect(result.issues).toHaveLength(1);
+      expect(result.issues[0].key).toBe("#42");
+      expect(result.total).toBe(1);
+    });
+
+    it("answers an empty list when the numbered issue is missing or a pull request", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        statusText: "Not Found",
+        json: () => Promise.resolve({ message: "Not Found" }),
+        text: () => Promise.resolve("Not Found"),
+      });
+      expect(await adapter.searchIssues({ query: "#999" })).toEqual({
+        issues: [],
+        total: 0,
+        hasMore: false,
+      });
+
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () =>
+          Promise.resolve({ ...mockGitHubIssue, pull_request: { url: "x" } }),
+      });
+      expect((await adapter.searchIssues({ query: "#42" })).issues).toEqual([]);
+    });
+
+    it("applies the status filter to a numbered lookup", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ ...mockGitHubIssue, state: "open" }),
+      });
+      const result = await adapter.searchIssues({
+        query: "#42",
+        status: ["closed"],
+      });
+      expect(result.issues).toEqual([]);
+    });
+
+    it("should search with status filter", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve(mockSearchResponse),
+      });
+
+      await adapter.searchIssues({
+        status: ["open"],
+      });
+
+      const url = mockFetch.mock.calls[mockFetch.mock.calls.length - 1][0];
+      expect(url).toContain("is%3Aopen"); // URL encoded "is:open"
+    });
+
+    it("should search with assignee filter", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve(mockSearchResponse),
+      });
+
+      await adapter.searchIssues({
+        assignee: "testuser",
+      });
+
+      const url = mockFetch.mock.calls[mockFetch.mock.calls.length - 1][0];
+      expect(url).toContain("assignee%3Atestuser"); // URL encoded "assignee:testuser"
+    });
+
+    it("should search with label filter", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve(mockSearchResponse),
+      });
+
+      await adapter.searchIssues({
+        labels: ["bug", "critical"],
+      });
+
+      const url = mockFetch.mock.calls[mockFetch.mock.calls.length - 1][0];
+      expect(url).toContain("label"); // Should contain label filter
+    });
+
+    it("should scope by recency window (updatedWithinDays)", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve(mockSearchResponse),
+      });
+
+      await adapter.searchIssues({
+        updatedWithinDays: 30,
+      });
+
+      const url = mockFetch.mock.calls[mockFetch.mock.calls.length - 1][0];
+      const decoded = decodeURIComponent(url.replace(/\+/g, " "));
+      // GitHub range qualifier: updated:>=YYYY-MM-DD
+      expect(decoded).toMatch(/updated:>=\d{4}-\d{2}-\d{2}/);
+    });
+
+    it("should handle pagination", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve(mockSearchResponse),
+      });
+
+      await adapter.searchIssues({
+        limit: 10,
+        offset: 20,
+      });
+
+      const url = mockFetch.mock.calls[mockFetch.mock.calls.length - 1][0];
+      expect(url).toContain("per_page=10");
+      expect(url).toContain("page=3"); // offset 20 / limit 10 + 1 = 3
+    });
+
+    it("should indicate hasMore when results are incomplete", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            ...mockSearchResponse,
+            incomplete_results: true,
+          }),
+      });
+
+      const result = await adapter.searchIssues({});
+
+      expect(result.hasMore).toBe(true);
+    });
+
+    it("should use plain query text for non-key searches", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve(mockSearchResponse),
+      });
+
+      await adapter.searchIssues({ query: "authentication bug" });
+
+      const url = mockFetch.mock.calls[mockFetch.mock.calls.length - 1][0];
+      expect(url).toContain("authentication+bug");
+      expect(url).not.toContain("number%3A");
+    });
+  });
+
+  describe("getProjects", () => {
+    beforeEach(async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ login: "testuser" }),
+      });
+      await adapter.authenticate({ type: "api_key", apiKey: "ghp_test_token" });
+    });
+
+    it("should return user repositories", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () =>
+          Promise.resolve([
+            { full_name: "user/repo1", name: "repo1" },
+            { full_name: "user/repo2", name: "repo2" },
+          ]),
+      });
+
+      const result = await adapter.getProjects();
+
+      expect(mockFetch).toHaveBeenLastCalledWith(
+        "https://api.github.com/user/repos?sort=updated&per_page=100&page=1",
+        expect.any(Object)
+      );
+
+      expect(result).toEqual([
+        { id: "user/repo1", key: "repo1", name: "user/repo1" },
+        { id: "user/repo2", key: "repo2", name: "user/repo2" },
+      ]);
+    });
+
+    it("walks every page of /user/repos", async () => {
+      (adapter as any).rateLimitDelay = 0;
+      const repos = (from: number, count: number) =>
+        Array.from({ length: count }, (_, i) => ({
+          full_name: `user/repo${from + i + 1}`,
+          name: `repo${from + i + 1}`,
+        }));
+      mockFetch
+        .mockResolvedValueOnce({
+          ok: true,
+          json: () => Promise.resolve(repos(0, 100)),
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: () => Promise.resolve(repos(100, 3)),
+        });
+
+      const result = await adapter.getProjects();
+
+      expect(result).toHaveLength(103);
+      expect(result[102].id).toBe("user/repo103");
+      const urls = mockFetch.mock.calls
+        .map((c: any[]) => c[0] as string)
+        .filter((u) => u.includes("/user/repos"));
+      expect(urls).toEqual([
+        "https://api.github.com/user/repos?sort=updated&per_page=100&page=1",
+        "https://api.github.com/user/repos?sort=updated&per_page=100&page=2",
+      ]);
+    });
+  });
+
+  describe("linkToTestCase", () => {
+    beforeEach(async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ login: "testuser" }),
+      });
+      await adapter.authenticate({ type: "api_key", apiKey: "ghp_test_token" });
+    });
+
+    it("should add a comment linking to test case", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ id: 123 }),
+      });
+
+      await adapter.linkToTestCase("42", "TC-001");
+
+      expect(mockFetch).toHaveBeenLastCalledWith(
+        "https://api.github.com/repos/testowner/testrepo/issues/42/comments",
+        expect.objectContaining({
+          method: "POST",
+          body: expect.stringContaining("Linked to test case: TC-001"),
+        })
+      );
+    });
+
+    it("should include metadata in comment when provided", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ id: 123 }),
+      });
+
+      await adapter.linkToTestCase("42", "TC-001", { testRun: "TR-100" });
+
+      const body = JSON.parse(
+        mockFetch.mock.calls[mockFetch.mock.calls.length - 1][1].body
+      );
+      expect(body.body).toContain("Metadata:");
+      expect(body.body).toContain("TR-100");
+    });
+  });
+
+  describe("syncIssue", () => {
+    beforeEach(async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ login: "testuser" }),
+      });
+      await adapter.authenticate({ type: "api_key", apiKey: "ghp_test_token" });
+    });
+
+    it("should fetch and return issue data", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve(mockGitHubIssue),
+      });
+
+      const result = await adapter.syncIssue("42");
+
+      expect(result.id).toBe("42");
+      expect(result.title).toBe("Test Issue");
+      expect(result.status).toBe("open");
+    });
+  });
+
+  describe("mapGitHubIssue", () => {
+    beforeEach(async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ login: "testuser" }),
+      });
+      await adapter.authenticate({ type: "api_key", apiKey: "ghp_test_token" });
+    });
+
+    it("should map GitHub issue to IssueData format", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve(mockGitHubIssue),
+      });
+
+      const result = await adapter.getIssue("42");
+
+      expect(result).toMatchObject({
+        id: "42",
+        key: "#42",
+        title: "Test Issue",
+        description: "This is a test issue description",
+        status: "open",
+        url: "https://github.com/testowner/testrepo/issues/42",
+      });
+    });
+
+    it("should extract owner/repo from repository_url in search results", async () => {
+      const searchResult = {
+        ...mockGitHubIssue,
+        repository_url: "https://api.github.com/repos/searchowner/searchrepo",
+      };
+
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            total_count: 1,
+            incomplete_results: false,
+            items: [searchResult],
+          }),
+      });
+
+      const result = await adapter.searchIssues({ query: "test" });
+
+      expect(result.issues[0].customFields).toEqual({
+        _github_owner: "searchowner",
+        _github_repo: "searchrepo",
+      });
+    });
+
+    it("should handle issue without assignee", async () => {
+      const issueNoAssignee = {
+        ...mockGitHubIssue,
+        assignee: null,
+      };
+
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve(issueNoAssignee),
+      });
+
+      const result = await adapter.getIssue("42");
+
+      expect(result.assignee).toBeUndefined();
+    });
+
+    it("should handle issue without reporter", async () => {
+      const issueNoReporter = {
+        ...mockGitHubIssue,
+        user: null,
+      };
+
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve(issueNoReporter),
+      });
+
+      const result = await adapter.getIssue("42");
+
+      expect(result.reporter).toBeUndefined();
+    });
+  });
+
+  describe("createIssue with TipTap doc description (INT-05)", () => {
+    beforeEach(async () => {
+      // Authenticate first
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ login: "testuser" }),
+      });
+      await adapter.authenticate({ type: "api_key", apiKey: "ghp_test_token" });
+    });
+
+    it("renders TipTap doc description as markdown for GitHub", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve(mockGitHubIssue),
+      });
+
+      const tiptapDoc = {
+        type: "doc" as const,
+        content: [
+          {
+            type: "paragraph",
+            content: [
+              { type: "text", text: "Iteration 3 of 5 failed on " },
+              { type: "text", text: "Bad password", marks: [{ type: "code" }] },
+              { type: "text", text: "." },
+            ],
+          },
+          {
+            type: "table",
+            content: [
+              {
+                type: "tableRow",
+                content: [
+                  {
+                    type: "tableHeader",
+                    content: [
+                      {
+                        type: "paragraph",
+                        content: [{ type: "text", text: "Parameter" }],
+                      },
+                    ],
+                  },
+                  {
+                    type: "tableHeader",
+                    content: [
+                      {
+                        type: "paragraph",
+                        content: [{ type: "text", text: "Value" }],
+                      },
+                    ],
+                  },
+                ],
+              },
+              {
+                type: "tableRow",
+                content: [
+                  {
+                    type: "tableCell",
+                    content: [
+                      {
+                        type: "paragraph",
+                        content: [{ type: "text", text: "username" }],
+                      },
+                    ],
+                  },
+                  {
+                    type: "tableCell",
+                    content: [
+                      {
+                        type: "paragraph",
+                        content: [{ type: "text", text: "alice" }],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      };
+
+      await adapter.createIssue({
+        title: "Failed iteration",
+        description: tiptapDoc,
+        projectId: "testowner/testrepo",
+      });
+
+      // Inspect the POST body to confirm the description was converted to markdown
+      const postCall = mockFetch.mock.calls.find(
+        (c) => c[1]?.method === "POST"
+      );
+      expect(postCall).toBeDefined();
+      const body = JSON.parse(postCall![1].body as string);
+      // The doc was rendered to GFM markdown — pipe table + escaped text
+      expect(body.body).toContain("| Parameter | Value |");
+      expect(body.body).toContain("| --- | --- |");
+      expect(body.body).toContain("| username | alice |");
+      // The trailing period in the prose lead is escaped per the GFM rules
+      expect(body.body).toMatch(
+        /Iteration 3 of 5 failed on `Bad password`\\\./
+      );
+    });
+
+    it("passes plain string description through unchanged (back-compat)", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve(mockGitHubIssue),
+      });
+
+      await adapter.createIssue({
+        title: "Plain issue",
+        description: "Just a plain string description",
+        projectId: "testowner/testrepo",
+      });
+
+      const postCall = mockFetch.mock.calls.find(
+        (c) => c[1]?.method === "POST"
+      );
+      const body = JSON.parse(postCall![1].body as string);
+      expect(body.body).toBe("Just a plain string description");
+    });
+
+    it("handles empty string description as before (back-compat)", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve(mockGitHubIssue),
+      });
+
+      await adapter.createIssue({
+        title: "No body",
+        description: "",
+        projectId: "testowner/testrepo",
+      });
+
+      const postCall = mockFetch.mock.calls.find(
+        (c) => c[1]?.method === "POST"
+      );
+      const body = JSON.parse(postCall![1].body as string);
+      expect(body.body).toBe("");
+    });
+  });
+
+  describe("milestone sync", () => {
+    beforeEach(async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ login: "testuser" }),
+      });
+      await adapter.authenticate({ type: "api_key", apiKey: "ghp_test_token" });
+    });
+
+    const milestone = {
+      number: 4,
+      title: "v1.2",
+      description: "Release train",
+      state: "open",
+      due_on: "2026-11-17T00:00:00Z",
+      closed_at: null,
+      html_url: "https://github.com/testowner/testrepo/milestone/4",
+    };
+
+    it("declares RELEASE milestones with webhook support", () => {
+      expect(adapter.getCapabilities().milestones).toEqual({
+        kinds: ["RELEASE"],
+        webhooks: true,
+      });
+    });
+
+    it("lists open milestones as ACTIVE releases keyed owner/repo#number", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve([milestone]),
+      });
+
+      const result = await adapter.getExternalMilestones({
+        projectKey: "testowner/testrepo",
+      });
+
+      expect(mockFetch.mock.calls[mockFetch.mock.calls.length - 1][0]).toBe(
+        "https://api.github.com/repos/testowner/testrepo/milestones?state=open&sort=due_on&direction=asc&per_page=100&page=1"
+      );
+      expect(result.hasMore).toBe(false);
+      expect(result.items).toEqual([
+        {
+          id: "testowner/testrepo#4",
+          kind: "RELEASE",
+          name: "v1.2",
+          description: "Release train",
+          endDate: new Date("2026-11-17T00:00:00Z"),
+          state: "ACTIVE",
+          rawState: "open",
+          url: "https://github.com/testowner/testrepo/milestone/4",
+        },
+      ]);
+    });
+
+    it("includes closed milestones on request, as CLOSED ending when they closed", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () =>
+          Promise.resolve([
+            {
+              ...milestone,
+              number: 2,
+              state: "closed",
+              closed_at: "2026-10-01T12:00:00Z",
+            },
+          ]),
+      });
+
+      const result = await adapter.getExternalMilestones({
+        projectKey: "testowner/testrepo",
+        includeClosed: true,
+      });
+
+      expect(
+        mockFetch.mock.calls[mockFetch.mock.calls.length - 1][0]
+      ).toContain("state=all");
+      expect(result.items[0]).toMatchObject({
+        id: "testowner/testrepo#2",
+        state: "CLOSED",
+        rawState: "closed",
+        endDate: new Date("2026-10-01T12:00:00Z"),
+      });
+    });
+
+    it("has no ITERATION artifacts", async () => {
+      const result = await adapter.getExternalMilestones({
+        projectKey: "testowner/testrepo",
+        kind: "ITERATION",
+      });
+      expect(result).toEqual({ items: [], hasMore: false });
+      expect(mockFetch).toHaveBeenCalledTimes(1); // authenticate only
+    });
+
+    it("pages a milestone's issues by number and drops pull requests", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () =>
+          Promise.resolve([
+            mockGitHubIssue,
+            { ...mockGitHubIssue, number: 43, pull_request: { url: "x" } },
+          ]),
+      });
+
+      const page = await adapter.getMilestoneIssues(
+        { id: "testowner/testrepo#4", kind: "RELEASE" },
+        { limit: 2 }
+      );
+
+      expect(mockFetch.mock.calls[mockFetch.mock.calls.length - 1][0]).toBe(
+        "https://api.github.com/repos/testowner/testrepo/issues?milestone=4&state=all&per_page=2&page=1"
+      );
+      expect(page.issues.map((i) => i.key)).toEqual(["#42"]);
+      expect(page.hasMore).toBe(true);
+      expect(page.nextPageToken).toBe("2");
+    });
+
+    it("stops paging on a short page and answers empty for a malformed ref", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve([mockGitHubIssue]),
+      });
+      const page = await adapter.getMilestoneIssues(
+        { id: "testowner/testrepo#4", kind: "RELEASE" },
+        { pageToken: "2", limit: 50 }
+      );
+      expect(
+        mockFetch.mock.calls[mockFetch.mock.calls.length - 1][0]
+      ).toContain("page=2");
+      expect(page.hasMore).toBe(false);
+      expect(page.nextPageToken).toBeUndefined();
+
+      expect(
+        await adapter.getMilestoneIssues({ id: "4", kind: "RELEASE" })
+      ).toEqual({ issues: [], hasMore: false });
+    });
+  });
+
+  describe("create-form fields", () => {
+    const okJson = (payload: unknown) => ({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve(payload),
+    });
+    const notFound = () => ({
+      ok: false,
+      status: 404,
+      text: () => Promise.resolve("Not Found"),
+      headers: { get: () => null },
+    });
+    const lastRequestUrl = () =>
+      String(mockFetch.mock.calls[mockFetch.mock.calls.length - 1][0]);
+
+    beforeEach(async () => {
+      mockFetch.mockResolvedValueOnce(okJson({ login: "testuser" }));
+      await adapter.authenticate({ type: "api_key", apiKey: "ghp_test_token" });
+    });
+
+    it("createIssue sends every assignee, the milestone number and the type", async () => {
+      mockFetch.mockResolvedValueOnce(okJson(mockGitHubIssue));
+
+      await adapter.createIssue({
+        title: "Test Issue",
+        description: "body",
+        projectId: "testowner/testrepo",
+        labels: ["bug"],
+        assigneeId: "ignored-when-ids-given",
+        assigneeIds: ["alice", "bob", "alice"],
+        milestone: "7",
+        issueType: "Bug",
+      });
+
+      const body = JSON.parse(mockFetch.mock.lastCall![1].body as string);
+      expect(body).toEqual({
+        title: "Test Issue",
+        body: "body",
+        labels: ["bug"],
+        assignees: ["alice", "bob"],
+        milestone: 7,
+        type: "Bug",
+      });
+    });
+
+    it("createIssue caps assignees at ten and drops a non-numeric milestone", async () => {
+      mockFetch.mockResolvedValueOnce(okJson(mockGitHubIssue));
+
+      await adapter.createIssue({
+        title: "Test Issue",
+        projectId: "testowner/testrepo",
+        assigneeIds: Array.from({ length: 12 }, (_, i) => `user${i}`),
+        milestone: "v1.2",
+      });
+
+      const body = JSON.parse(mockFetch.mock.lastCall![1].body as string);
+      expect(body.assignees).toHaveLength(10);
+      expect(body).not.toHaveProperty("milestone");
+    });
+
+    it("createIssue still sends a single assigneeId as before", async () => {
+      mockFetch.mockResolvedValueOnce(okJson(mockGitHubIssue));
+
+      await adapter.createIssue({
+        title: "Test Issue",
+        projectId: "testowner/testrepo",
+        assigneeId: "alice",
+      });
+
+      const body = JSON.parse(mockFetch.mock.lastCall![1].body as string);
+      expect(body.assignees).toEqual(["alice"]);
+    });
+
+    it("updateIssue maps assigneeIds and milestone", async () => {
+      mockFetch.mockResolvedValueOnce(okJson(mockGitHubIssue));
+
+      await adapter.updateIssue("42", {
+        assigneeIds: ["alice", "bob"],
+        milestone: "3",
+      });
+
+      const body = JSON.parse(mockFetch.mock.lastCall![1].body as string);
+      expect(body).toEqual({ assignees: ["alice", "bob"], milestone: 3 });
+    });
+
+    it("getLabels resolves the repository and reads every page", async () => {
+      const page1 = Array.from({ length: 100 }, (_, i) => ({
+        name: `label-${i}`,
+        color: "ededed",
+      }));
+      mockFetch
+        .mockResolvedValueOnce(okJson(page1))
+        .mockResolvedValueOnce(okJson([{ name: "last", color: "ff0000" }]));
+
+      const labels = await adapter.getLabels("testowner/testrepo");
+
+      expect(labels).toHaveLength(101);
+      expect(labels[100]).toEqual({
+        id: "last",
+        name: "last",
+        color: "ff0000",
+      });
+      expect(String(mockFetch.mock.calls[1][0])).toContain(
+        "/repos/testowner/testrepo/labels?"
+      );
+      expect(lastRequestUrl()).toContain("page=2");
+    });
+
+    it("getMilestones keys by number, keeps the due date and asks for open ones", async () => {
+      mockFetch.mockResolvedValueOnce(
+        okJson([
+          {
+            number: 4,
+            title: "v1.2",
+            state: "open",
+            due_on: "2026-11-17T00:00:00Z",
+          },
+          { number: 5, title: "Backlog", state: "open", due_on: null },
+        ])
+      );
+
+      const milestones = await adapter.getMilestones("testowner/testrepo");
+
+      expect(milestones).toEqual([
+        {
+          id: "4",
+          title: "v1.2",
+          state: "open",
+          dueOn: "2026-11-17T00:00:00Z",
+        },
+        { id: "5", title: "Backlog", state: "open", dueOn: null },
+      ]);
+      expect(lastRequestUrl()).toContain("/milestones?state=open");
+    });
+
+    it("getOrgIssueTypes returns an empty list when the owner has none", async () => {
+      mockFetch.mockResolvedValueOnce(notFound());
+
+      await expect(
+        adapter.getOrgIssueTypes("testowner/testrepo")
+      ).resolves.toEqual([]);
+      expect(lastRequestUrl()).toBe(
+        "https://api.github.com/orgs/testowner/issue-types"
+      );
+    });
+
+    it("getOrgIssueTypes keeps only enabled types, keyed by name", async () => {
+      mockFetch.mockResolvedValueOnce(
+        okJson([
+          { id: 1, name: "Bug", is_enabled: true, color: "red" },
+          { id: 2, name: "Task", is_enabled: false, color: "blue" },
+          { id: 3, name: "Feature", is_enabled: true, description: "New" },
+        ])
+      );
+
+      const types = await adapter.getOrgIssueTypes("testowner/testrepo");
+
+      expect(types.map((type) => type.id)).toEqual(["Bug", "Feature"]);
+      expect(types[1]).toEqual({
+        id: "Feature",
+        name: "Feature",
+        description: "New",
+        color: null,
+      });
+    });
+
+    it("searchUsers filters the repository's assignees by login and pages them", async () => {
+      mockFetch.mockResolvedValueOnce(
+        okJson([
+          { login: "alice", avatar_url: "https://a/alice.png" },
+          { login: "bob", avatar_url: "https://a/bob.png" },
+          { login: "alicia", avatar_url: "https://a/alicia.png" },
+        ])
+      );
+
+      const result = await adapter.searchUsers(
+        "ali",
+        "testowner/testrepo",
+        1,
+        1
+      );
+
+      expect(lastRequestUrl()).toContain(
+        "/repos/testowner/testrepo/assignees?"
+      );
+      expect(result).toEqual({
+        users: [
+          {
+            accountId: "alicia",
+            displayName: "alicia",
+            avatarUrls: { "48x48": "https://a/alicia.png" },
+          },
+        ],
+        total: 2,
+      });
+    });
+
+    it("getCreateIssueMetadata returns the lists together and empties one that fails", async () => {
+      const consoleError = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => {});
+      mockFetch.mockImplementation(async (url: string) => {
+        if (url.includes("/labels")) {
+          return okJson([{ name: "bug", color: "d73a4a" }]);
+        }
+        if (url.includes("/milestones")) {
+          return okJson([{ number: 1, title: "v1", state: "open" }]);
+        }
+        if (url.includes("/assignees")) {
+          return {
+            ok: false,
+            status: 403,
+            text: () => Promise.resolve("Forbidden"),
+            headers: { get: () => null },
+          };
+        }
+        if (url.includes("/issue-types")) {
+          return notFound();
+        }
+        throw new Error(`unexpected ${url}`);
+      });
+
+      const metadata =
+        await adapter.getCreateIssueMetadata("testowner/testrepo");
+
+      expect(metadata).toEqual({
+        labels: [{ id: "bug", name: "bug", color: "d73a4a" }],
+        milestones: [{ id: "1", title: "v1", state: "open", dueOn: null }],
+        assignees: [],
+        issueTypes: [],
+      });
+      consoleError.mockRestore();
+    });
+  });
+});

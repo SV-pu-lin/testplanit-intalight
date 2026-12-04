@@ -1,0 +1,286 @@
+"use client";
+
+import { JSONContent } from "@tiptap/core";
+import { EditorContent, useEditor } from "@tiptap/react";
+import StarterKit from "@tiptap/starter-kit";
+import { formatDistanceToNow } from "date-fns";
+import { Clock, Edit, MoreVertical, Trash } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { useEffect, useState } from "react";
+import { UserNameCell } from "~/components/tables/UserNameCell";
+import { Button } from "~/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "~/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "~/components/ui/dropdown-menu";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "~/components/ui/tooltip";
+import { createMentionExtension } from "~/lib/tiptap/mentionExtension";
+import { cn } from "~/utils";
+import { CommentEditor } from "./CommentEditor";
+import { CommentTypeBadge, getCommentAccentClasses } from "./CommentTypeBadge";
+
+interface CommentItemProps {
+  comment: {
+    id: string;
+    content: JSONContent;
+    createdAt: Date;
+    updatedAt: Date;
+    isEdited: boolean;
+    type?: "GENERAL" | "REVIEW_REQUEST" | "REVIEW_DECISION";
+    reviewRequest?: {
+      status:
+        "PENDING" | "APPROVED" | "CHANGES_REQUESTED" | "REJECTED" | "CANCELLED";
+    } | null;
+    creator: {
+      id: string;
+      name: string | null;
+      email: string;
+      image: string | null;
+      isActive: boolean;
+      isDeleted: boolean;
+    };
+  };
+  projectId: number;
+  currentUserId: string;
+  isAdmin: boolean;
+  onUpdate: (commentId: string, content: JSONContent) => Promise<void>;
+  onDelete: (commentId: string) => Promise<void>;
+  className?: string;
+  /** When true (narrow container), collapse the timestamp to a clock icon with
+   * the time in a tooltip. */
+  narrow?: boolean;
+}
+
+export function CommentItem({
+  comment,
+  projectId,
+  currentUserId,
+  isAdmin,
+  onUpdate,
+  onDelete,
+  className,
+  narrow = false,
+}: CommentItemProps) {
+  const t = useTranslations();
+  const [isEditing, setIsEditing] = useState(false);
+  const [isUpdating, setIsUpdating] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [showDeleteDialog, setShowDeleteDialog] = useState(false);
+
+  const commentType = comment.type ?? "GENERAL";
+  const isReviewType = commentType !== "GENERAL";
+
+  const isCreator = comment.creator.id === currentUserId;
+  // Review-type comments are auto-generated and pinned to a ReviewRequest;
+  // edit/delete would corrupt audit context.
+  const canEdit = isCreator && !isReviewType;
+  const canDelete = (isCreator || isAdmin) && !isReviewType;
+
+  const accentClasses = getCommentAccentClasses(
+    commentType,
+    comment.reviewRequest?.status
+  );
+
+  // Editor for displaying comment content (read-only)
+  const displayEditor = useEditor({
+    immediatelyRender: false,
+    extensions: [
+      StarterKit.configure({
+        heading: false,
+        codeBlock: false,
+      }),
+      createMentionExtension(projectId),
+    ],
+    content: comment.content,
+    editable: false,
+    editorProps: {
+      attributes: {
+        // Read-only display, not the role="textbox" Tiptap adds by default.
+        role: "presentation",
+        class: "tiptap text-foreground focus:outline-none break-words",
+      },
+    },
+  });
+
+  // Update editor content when comment changes
+  useEffect(() => {
+    if (displayEditor && !isEditing) {
+      displayEditor.commands.setContent(comment.content);
+    }
+  }, [comment.content, displayEditor, isEditing]);
+
+  const handleUpdate = async (content: JSONContent) => {
+    setIsUpdating(true);
+    try {
+      await onUpdate(comment.id, content);
+      setIsEditing(false);
+    } catch (error) {
+      console.error("Failed to update comment:", error);
+    } finally {
+      setIsUpdating(false);
+    }
+  };
+
+  const handleDeleteClick = () => {
+    setShowDeleteDialog(true);
+  };
+
+  const handleDeleteConfirm = async () => {
+    setIsDeleting(true);
+    setShowDeleteDialog(false);
+    try {
+      await onDelete(comment.id);
+    } catch (error) {
+      console.error("Failed to delete comment:", error);
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  return (
+    <div className={cn("flex gap-3", className)}>
+      <div className="flex-1 min-w-0 space-y-1">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center min-w-0 flex-1">
+            <UserNameCell userId={comment.creator.id} hideLink />
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {(() => {
+              const timeAgo = formatDistanceToNow(new Date(comment.createdAt), {
+                addSuffix: true,
+              });
+              return narrow ? (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Clock
+                      className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                      aria-label={timeAgo}
+                    />
+                  </TooltipTrigger>
+                  <TooltipContent>{timeAgo}</TooltipContent>
+                </Tooltip>
+              ) : (
+                <span className="text-xs text-muted-foreground line-clamp-1">
+                  {timeAgo}
+                </span>
+              );
+            })()}
+            {comment.isEdited && (
+              <span className="text-xs text-muted-foreground italic">
+                {t("comments.edited")}
+              </span>
+            )}
+            {(canEdit || canDelete) && !isEditing && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-8 w-8 p-0"
+                    disabled={isDeleting}
+                    aria-label={t("common.actions.actionsLabel")}
+                  >
+                    <MoreVertical className="h-4 w-4" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  {canEdit && (
+                    <DropdownMenuItem onClick={() => setIsEditing(true)}>
+                      <Edit className="me-2 h-4 w-4" />
+                      {t("common.actions.edit")}
+                    </DropdownMenuItem>
+                  )}
+                  {canDelete && (
+                    <DropdownMenuItem
+                      onClick={handleDeleteClick}
+                      className="text-destructive focus:text-destructive-text"
+                    >
+                      <Trash className="me-2 h-4 w-4" />
+                      {t("common.actions.delete")}
+                    </DropdownMenuItem>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+          </div>
+        </div>
+
+        {isReviewType && (
+          <div>
+            <CommentTypeBadge
+              type={commentType}
+              reviewStatus={comment.reviewRequest?.status}
+            />
+          </div>
+        )}
+
+        {isEditing ? (
+          <CommentEditor
+            projectId={projectId}
+            initialContent={comment.content}
+            onSubmit={handleUpdate}
+            onCancel={() => setIsEditing(false)}
+            placeholder={t("comments.editPlaceholder")}
+            submitLabel={t("common.actions.save")}
+            isLoading={isUpdating}
+            className="mt-2"
+          />
+        ) : (
+          <div
+            className={cn(
+              "rounded-md border border-border bg-muted/30 p-3 wrap-break-word overflow-hidden",
+              accentClasses
+            )}
+            style={{ wordBreak: "break-word", overflowWrap: "anywhere" }}
+            data-testid={
+              isReviewType
+                ? `comment-card-${commentType.toLowerCase()}`
+                : undefined
+            }
+          >
+            <EditorContent editor={displayEditor} />
+          </div>
+        )}
+      </div>
+
+      <Dialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("comments.deleteDialog.title")}</DialogTitle>
+            <DialogDescription>{t("comments.confirmDelete")}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setShowDeleteDialog(false)}
+              disabled={isDeleting}
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={handleDeleteConfirm}
+              disabled={isDeleting}
+            >
+              {t("common.actions.delete")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

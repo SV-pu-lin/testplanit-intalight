@@ -1,0 +1,846 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import React from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// --- Stable mock refs via vi.hoisted() to prevent infinite re-renders ---
+const {
+  mockUseFindManyProjectIntegration,
+  mockUseCreateIssue,
+  mockMutateAsync,
+  mockUseFindManyIntegrationProject,
+} = vi.hoisted(() => {
+  const mockMutateAsync = vi.fn();
+  return {
+    mockUseFindManyProjectIntegration: vi.fn(),
+    mockUseCreateIssue: vi.fn(),
+    mockMutateAsync,
+    mockUseFindManyIntegrationProject: vi.fn(),
+  };
+});
+
+// --- Mocks ---
+
+vi.mock("@zenstackhq/tanstack-query/react", () => ({
+  useClientQueries: () => ({
+    projectIntegration: { useFindMany: mockUseFindManyProjectIntegration },
+    integrationProject: { useFindMany: mockUseFindManyIntegrationProject },
+    issue: { useCreate: mockUseCreateIssue },
+  }),
+}));
+
+vi.mock("next-intl", () => ({
+  useTranslations: () => (key: string) => key.split(".").pop() ?? key,
+}));
+
+vi.mock("next-auth/react", () => ({
+  useSession: () => ({
+    data: {
+      user: { id: "user-1", name: "Test User", email: "test@example.com" },
+    },
+    status: "authenticated",
+  }),
+}));
+
+vi.mock("sonner", () => ({
+  toast: {
+    success: vi.fn(),
+    error: vi.fn(),
+  },
+}));
+
+// Mock Dialog as open-conditional div (standard jsdom pattern)
+vi.mock("@/components/ui/dialog", () => ({
+  Dialog: ({ open, children }: any) =>
+    open ? <div role="dialog">{children}</div> : null,
+  DialogContent: ({ children }: any) => <div>{children}</div>,
+  DialogHeader: ({ children }: any) => <div>{children}</div>,
+  DialogTitle: ({ children }: any) => <h2>{children}</h2>,
+  DialogDescription: ({ children }: any) => <p>{children}</p>,
+  DialogFooter: ({ children }: any) => <div>{children}</div>,
+}));
+
+vi.mock("@/components/ui/form", () => ({
+  Form: ({ children }: any) => <>{children}</>,
+  FormField: ({ render: renderFn, name }: any) => {
+    const field = {
+      value: "",
+      onChange: vi.fn(),
+      onBlur: vi.fn(),
+      name,
+      ref: vi.fn(),
+    };
+    return renderFn({ field, fieldState: { error: undefined } });
+  },
+  FormItem: ({ children }: any) => <div>{children}</div>,
+  FormLabel: ({ children }: any) => <label>{children}</label>,
+  FormControl: ({ children }: any) => <>{children}</>,
+  FormMessage: () => null,
+}));
+
+vi.mock("@/components/ui/alert", () => ({
+  Alert: ({ children, ...rest }: any) => (
+    <div role="alert" {...rest}>
+      {children}
+    </div>
+  ),
+  AlertTitle: ({ children }: any) => <strong>{children}</strong>,
+  AlertDescription: ({ children, ...rest }: any) => (
+    <div {...rest}>{children}</div>
+  ),
+}));
+
+vi.mock("@/components/ui/button", () => ({
+  Button: ({ children, onClick, type, disabled, ...rest }: any) => (
+    <button
+      type={type || "button"}
+      onClick={onClick}
+      disabled={disabled}
+      {...rest}
+    >
+      {children}
+    </button>
+  ),
+}));
+
+vi.mock("@/components/ui/input", () => ({
+  Input: (props: any) => <input {...props} />,
+}));
+
+vi.mock("@/components/ui/textarea", () => ({
+  Textarea: (props: any) => <textarea {...props} />,
+}));
+
+vi.mock("@/components/ui/label", () => ({
+  Label: ({ children, ...rest }: any) => <label {...rest}>{children}</label>,
+}));
+
+vi.mock("@/components/ui/select", () => ({
+  Select: ({ children, onValueChange, value }: any) => (
+    <div data-testid="select" data-value={value}>
+      {React.Children.map(children, (child) =>
+        React.isValidElement(child)
+          ? React.cloneElement(child as any, { onValueChange })
+          : child
+      )}
+    </div>
+  ),
+  SelectTrigger: ({ children }: any) => <div>{children}</div>,
+  SelectValue: () => null,
+  SelectContent: ({ children, onValueChange }: any) => (
+    <div data-testid="select-content">
+      {React.Children.map(children, (child) =>
+        React.isValidElement(child)
+          ? React.cloneElement(child as any, { onValueChange })
+          : child
+      )}
+    </div>
+  ),
+  SelectItem: ({ children, value, onValueChange }: any) => (
+    <div
+      data-testid={`select-item-${value}`}
+      onClick={() => onValueChange?.(value)}
+    >
+      {children}
+    </div>
+  ),
+}));
+
+vi.mock("@/components/ui/async-combobox", () => ({
+  AsyncCombobox: ({ placeholder }: any) => (
+    <div data-testid="async-combobox">{placeholder}</div>
+  ),
+}));
+
+vi.mock("@hookform/resolvers/standard-schema", () => ({
+  standardSchemaResolver: () => async (values: any) => ({ values, errors: {} }),
+}));
+
+import { CreateIssueDialog } from "./create-issue-dialog";
+
+const defaultProps = {
+  open: true,
+  onOpenChange: vi.fn(),
+  projectId: 1,
+};
+
+describe("CreateIssueDialog", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+
+    // Default: no active integration
+    mockUseFindManyProjectIntegration.mockReturnValue({ data: [] });
+
+    // Default: no integration projects
+    mockUseFindManyIntegrationProject.mockReturnValue({ data: [] });
+
+    // Default: createIssue hook
+    mockUseCreateIssue.mockReturnValue({ mutateAsync: mockMutateAsync });
+
+    // Default: no auth issues
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ authenticated: true }),
+    });
+  });
+
+  it("renders dialog when open=true with title input and submit button", () => {
+    render(<CreateIssueDialog {...defaultProps} />);
+
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    // Title field label (common.fields.title → mock returns "title")
+    expect(screen.getAllByText("title").length).toBeGreaterThan(0);
+    // Submit button
+    const submitButton = screen.getByRole("button", { name: /create/i });
+    expect(submitButton).toBeTruthy();
+  });
+
+  it("does not render dialog when open=false", () => {
+    render(<CreateIssueDialog {...defaultProps} open={false} />);
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("renders cancel button that calls onOpenChange(false)", () => {
+    const onOpenChange = vi.fn();
+    render(<CreateIssueDialog {...defaultProps} onOpenChange={onOpenChange} />);
+
+    const cancelButton = screen.getByRole("button", { name: /cancel/i });
+    fireEvent.click(cancelButton);
+
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("shows auth error alert when auth check returns unauthenticated for external integration", async () => {
+    mockUseFindManyProjectIntegration.mockReturnValue({
+      data: [
+        {
+          id: 10,
+          integrationId: 5,
+          isActive: true,
+          config: { externalProjectKey: "TPI" },
+          integration: { id: 5, name: "My Jira", provider: "JIRA" },
+        },
+      ],
+    });
+
+    // Mock auth check to return not authenticated
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        authenticated: false,
+        authUrl: "https://oauth.example.com/authorize",
+      }),
+    });
+
+    render(<CreateIssueDialog {...defaultProps} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toBeTruthy();
+    });
+  });
+
+  it("sends the linked repository's owner/repo and shows why creation failed (#671)", async () => {
+    const { toast } = await import("sonner");
+    mockUseFindManyProjectIntegration.mockReturnValue({
+      data: [
+        {
+          id: 10,
+          integrationId: 5,
+          isActive: true,
+          config: {},
+          integration: { id: 5, name: "My GitHub", provider: "GITHUB" },
+        },
+      ],
+    });
+    mockUseFindManyIntegrationProject.mockReturnValue({
+      data: [
+        {
+          id: "ip-1",
+          externalProjectId: "testowner/testrepo",
+          externalProjectKey: "testrepo",
+          externalProjectName: "testowner/testrepo",
+          isDefault: true,
+        },
+      ],
+    });
+
+    let createBody: Record<string, unknown> | undefined;
+    global.fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes("/create-issue")) {
+        createBody = JSON.parse(String(init?.body));
+        return {
+          ok: false,
+          status: 500,
+          json: async () => ({
+            error: "Failed to create issue",
+            details: "GitHub API error: 404 Not Found",
+          }),
+        };
+      }
+      if (url.includes("/auth")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ authenticated: true }),
+        };
+      }
+      return { ok: true, status: 200, json: async () => [] };
+    }) as any;
+
+    render(<CreateIssueDialog {...defaultProps} />);
+
+    fireEvent.change(screen.getAllByRole("textbox")[0], {
+      target: { value: "Broken login" },
+    });
+    const form = document.querySelector("form");
+    if (form) {
+      fireEvent.submit(form);
+    }
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          description:
+            "Failed to create issue: GitHub API error: 404 Not Found",
+        })
+      );
+    });
+    expect(createBody).toMatchObject({
+      projectId: "testrepo",
+      externalProjectId: "testowner/testrepo",
+    });
+  });
+
+  it("calls onIssueCreated and onOpenChange after successful creation", async () => {
+    const onIssueCreated = vi.fn();
+    const onOpenChange = vi.fn();
+
+    // No integration - internal creation
+    mockUseFindManyProjectIntegration.mockReturnValue({ data: [] });
+    mockMutateAsync.mockResolvedValue({ id: 99, title: "New Issue" });
+
+    render(
+      <CreateIssueDialog
+        {...defaultProps}
+        onOpenChange={onOpenChange}
+        onIssueCreated={onIssueCreated}
+      />
+    );
+
+    // Fill in the title
+    const inputs = screen.getAllByRole("textbox");
+    // First textbox should be the title input
+    fireEvent.change(inputs[0], { target: { value: "Test Issue Title" } });
+
+    // Submit the form
+    const form = document.querySelector("form");
+    if (form) {
+      fireEvent.submit(form);
+    }
+
+    await waitFor(
+      () => {
+        // Either the mock was called or the dialog handling occurred
+        expect(onOpenChange).toHaveBeenCalled();
+      },
+      { timeout: 3000 }
+    );
+  });
+
+  it("does not submit an enclosing form when the create form is submitted (nested-form guard)", () => {
+    // Repro of the case-details edit bug: the dialog is portaled but stays a
+    // React descendant of the page's edit <form>, so the inner submit must not
+    // bubble to the outer form's onSubmit. See the stopPropagation in the
+    // dialog's <form onSubmit>.
+    const outerSubmit = vi.fn((e: React.FormEvent) => e.preventDefault());
+    mockUseFindManyProjectIntegration.mockReturnValue({ data: [] });
+
+    render(
+      <form onSubmit={outerSubmit} data-testid="outer-form">
+        <CreateIssueDialog {...defaultProps} />
+      </form>
+    );
+
+    // The create dialog renders its own <form> nested inside the outer one.
+    const forms = document.querySelectorAll("form");
+    expect(forms.length).toBe(2);
+    const innerForm = forms[forms.length - 1];
+    fireEvent.submit(innerForm);
+
+    expect(outerSubmit).not.toHaveBeenCalled();
+  });
+
+  it("renders priority select field for Jira integrations", () => {
+    mockUseFindManyProjectIntegration.mockReturnValue({
+      data: [
+        {
+          integrationId: 1,
+          isActive: true,
+          integration: { id: 1, name: "My Jira", provider: "JIRA" },
+        },
+      ],
+    });
+
+    render(<CreateIssueDialog {...defaultProps} />);
+
+    const selects = screen.getAllByTestId("select");
+    expect(selects.length).toBeGreaterThan(0);
+  });
+
+  describe("SIMPLE_URL", () => {
+    const simpleUrlIntegration = {
+      data: [
+        {
+          id: 10,
+          integrationId: 5,
+          isActive: true,
+          integration: { id: 5, name: "Redmine", provider: "SIMPLE_URL" },
+        },
+      ],
+    };
+
+    it("renders the Issue ID field for SIMPLE_URL integrations", () => {
+      mockUseFindManyProjectIntegration.mockReturnValue(simpleUrlIntegration);
+
+      render(<CreateIssueDialog {...defaultProps} />);
+
+      // common.fields.id → mock returns last segment "id"
+      expect(screen.getAllByText("id").length).toBeGreaterThan(0);
+    });
+
+    it("does not render the Issue ID field for non-SIMPLE_URL integrations", () => {
+      mockUseFindManyProjectIntegration.mockReturnValue({
+        data: [
+          {
+            id: 10,
+            integrationId: 5,
+            isActive: true,
+            integration: { id: 5, name: "My Jira", provider: "JIRA" },
+          },
+        ],
+      });
+
+      render(<CreateIssueDialog {...defaultProps} />);
+
+      expect(screen.queryByText("id")).toBeNull();
+    });
+
+    it("creates the issue with the entered ID as externalId", async () => {
+      mockUseFindManyProjectIntegration.mockReturnValue(simpleUrlIntegration);
+      mockMutateAsync.mockResolvedValue({
+        id: 99,
+        name: "ISSUE-77",
+        externalId: "ISSUE-77",
+      });
+
+      render(
+        <CreateIssueDialog
+          {...defaultProps}
+          defaultValues={{ externalId: "ISSUE-77", title: "Login broken" }}
+        />
+      );
+
+      const form = document.querySelector("form");
+      if (form) {
+        fireEvent.submit(form);
+      }
+
+      await waitFor(() => {
+        expect(mockMutateAsync).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({
+              externalId: "ISSUE-77",
+              name: "ISSUE-77",
+              title: "Login broken",
+            }),
+          })
+        );
+      });
+    });
+
+    it("does not create the issue when the Issue ID is empty", async () => {
+      mockUseFindManyProjectIntegration.mockReturnValue(simpleUrlIntegration);
+
+      render(
+        <CreateIssueDialog
+          {...defaultProps}
+          defaultValues={{ title: "No ID provided" }}
+        />
+      );
+
+      const form = document.querySelector("form");
+      if (form) {
+        fireEvent.submit(form);
+      }
+
+      await waitFor(() => expect(mockMutateAsync).not.toHaveBeenCalled());
+    });
+  });
+
+  describe("INT-05: TipTap doc prefill", () => {
+    const tiptapDoc = {
+      type: "doc" as const,
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            { type: "text", text: "Iteration 3 of 5 failed on " },
+            { type: "text", text: "Bad password", marks: [{ type: "code" }] },
+            { type: "text", text: "." },
+          ],
+        },
+        {
+          type: "paragraph",
+          content: [
+            {
+              type: "text",
+              text: "View iteration in TestPlanIt",
+              marks: [
+                {
+                  type: "link",
+                  attrs: {
+                    href: "/projects/runs/7/42?iteration=3&selectedCase=77",
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+
+    it("renders the iteration-context hint when description is a TipTap doc", () => {
+      render(
+        <CreateIssueDialog
+          {...defaultProps}
+          defaultValues={{
+            title: "Iteration 3 of 5 failed: Login",
+            description: tiptapDoc,
+          }}
+        />
+      );
+
+      expect(screen.getByTestId("iteration-context-hint")).toBeTruthy();
+    });
+
+    it("does NOT render the iteration-context hint when description is a plain string", () => {
+      render(
+        <CreateIssueDialog
+          {...defaultProps}
+          defaultValues={{
+            title: "Plain title",
+            description: "Plain string body",
+          }}
+        />
+      );
+
+      expect(screen.queryByTestId("iteration-context-hint")).toBeNull();
+    });
+
+    it("accepts TipTap doc default and seeds the form (no crash)", () => {
+      // The textarea is rendered by react-hook-form with the markdown
+      // preview as its initial value. The mocks above use a FormField
+      // shim that does not actually render the field value, so we cannot
+      // assert on the textarea text directly — we assert the dialog
+      // mounts without error (regression guard) and the hint is present.
+      render(
+        <CreateIssueDialog
+          {...defaultProps}
+          defaultValues={{
+            title: "Failed iteration",
+            description: tiptapDoc,
+          }}
+        />
+      );
+
+      expect(screen.getByRole("dialog")).toBeTruthy();
+      expect(screen.getByTestId("iteration-context-hint")).toBeTruthy();
+    });
+  });
+
+  describe("GitHub create-form fields", () => {
+    const metadata = {
+      labels: [{ id: "bug", name: "bug", color: "d73a4a" }],
+      milestones: [{ id: "4", title: "v1.2", state: "open", dueOn: null }],
+      assignees: [{ id: "alice", name: "alice" }],
+      issueTypes: [{ id: "Bug", name: "Bug" }],
+    };
+
+    let metadataRequests: string[];
+    let createBody: Record<string, unknown> | undefined;
+
+    const mockGitHubFetch = (metadataBody: unknown) => {
+      metadataRequests = [];
+      createBody = undefined;
+      global.fetch = vi.fn(async (url: string, init?: RequestInit) => {
+        if (url.includes("/create-metadata")) {
+          metadataRequests.push(url);
+          return { ok: true, status: 200, json: async () => metadataBody };
+        }
+        if (url.includes("/create-issue")) {
+          createBody = JSON.parse(String(init?.body));
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ id: 1, key: "#1" }),
+          };
+        }
+        if (url.includes("/auth")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ authenticated: true }),
+          };
+        }
+        return { ok: true, status: 200, json: async () => [] };
+      }) as any;
+    };
+
+    // The dialog keeps what a repository offers in a module-level cache keyed
+    // by integration and project, so each test gets its own integration id.
+    const mockGitHubIntegration = (integrationId: number) => {
+      mockUseFindManyProjectIntegration.mockReturnValue({
+        data: [
+          {
+            id: `pi-${integrationId}`,
+            integrationId,
+            isActive: true,
+            config: {},
+            integration: {
+              id: integrationId,
+              name: "My GitHub",
+              provider: "GITHUB",
+            },
+          },
+        ],
+      });
+      mockUseFindManyIntegrationProject.mockReturnValue({
+        data: [
+          {
+            id: "ip-1",
+            externalProjectId: "testowner/testrepo",
+            externalProjectKey: "testrepo",
+            externalProjectName: "testowner/testrepo",
+            isDefault: true,
+          },
+        ],
+      });
+    };
+
+    beforeEach(() => {
+      class StubIntersectionObserver {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+        takeRecords() {
+          return [];
+        }
+      }
+      (global as any).IntersectionObserver = StubIntersectionObserver;
+    });
+
+    it("loads the repository's choices and shows labels, assignees, milestone and type", async () => {
+      mockGitHubIntegration(51);
+      mockGitHubFetch(metadata);
+
+      render(<CreateIssueDialog {...defaultProps} />);
+
+      await waitFor(() => {
+        expect(screen.getByTestId("tracker-labels")).toBeTruthy();
+      });
+      expect(metadataRequests[0]).toContain(
+        "/api/integrations/51/create-metadata?projectKey=testrepo"
+      );
+      expect(screen.getByTestId("tracker-assignees")).toBeTruthy();
+      // The Select stub renders each option as select-item-<value>.
+      expect(screen.getByTestId("select-item-4")).toBeTruthy();
+      expect(screen.getByTestId("select-item-Bug")).toBeTruthy();
+      expect(screen.queryByText("priority")).toBeNull();
+    });
+
+    it("keeps the milestone picker (None only) and hides the type picker when the repository offers none", async () => {
+      mockGitHubIntegration(52);
+      mockGitHubFetch({ ...metadata, milestones: [], issueTypes: [] });
+
+      render(<CreateIssueDialog {...defaultProps} />);
+
+      await waitFor(() => {
+        expect(screen.getByTestId("tracker-labels")).toBeTruthy();
+      });
+      // The dialog keeps its height while metadata loads: labels, assignees
+      // and milestone are always rendered; only the type picker is optional.
+      expect(screen.getAllByTestId("select")).toHaveLength(1);
+      expect(screen.getByTestId("select-item-__none__")).toBeTruthy();
+      expect(screen.queryByTestId("select-item-Bug")).toBeNull();
+    });
+
+    it("survives a metadata response that is not an object", async () => {
+      mockGitHubIntegration(53);
+      mockGitHubFetch([]);
+
+      render(<CreateIssueDialog {...defaultProps} />);
+
+      await waitFor(() => {
+        expect(metadataRequests).toHaveLength(1);
+      });
+      expect(screen.getByRole("dialog")).toBeTruthy();
+      expect(screen.getByTestId("tracker-labels")).toBeTruthy();
+      expect(screen.queryByTestId("select-item-4")).toBeNull();
+    });
+
+    it("does not send a priority to GitHub", async () => {
+      mockGitHubIntegration(54);
+      mockGitHubFetch(metadata);
+
+      render(<CreateIssueDialog {...defaultProps} />);
+
+      await waitFor(() => {
+        expect(screen.getByTestId("tracker-labels")).toBeTruthy();
+      });
+      fireEvent.change(screen.getAllByRole("textbox")[0], {
+        target: { value: "Broken login" },
+      });
+      const form = document.querySelector("form");
+      if (form) {
+        fireEvent.submit(form);
+      }
+
+      await waitFor(() => {
+        expect(createBody).toBeDefined();
+      });
+      expect(createBody).not.toHaveProperty("priority");
+      expect(createBody).not.toHaveProperty("labels");
+      expect(createBody).not.toHaveProperty("assigneeIds");
+      expect(createBody).not.toHaveProperty("milestone");
+    });
+  });
+
+  describe("MantisBT custom fields", () => {
+    const fields = [
+      {
+        key: "1",
+        name: "Build",
+        required: true,
+        schema: { type: "string" },
+        defaultValue: "nightly",
+      },
+      { key: "2", name: "Found on", schema: { type: "date" }, input: "date" },
+      {
+        key: "3",
+        name: "Steps",
+        schema: { type: "string" },
+        input: "textarea",
+      },
+      {
+        key: "4",
+        name: "Browsers",
+        schema: { type: "array" },
+        input: "multiselect",
+        allowedValues: [
+          { id: "Firefox", name: "Firefox" },
+          { id: "Safari", name: "Safari" },
+        ],
+        defaultValue: ["Safari"],
+      },
+    ];
+
+    let fieldRequests: string[];
+    let createBody: Record<string, any> | undefined;
+
+    beforeEach(() => {
+      class StubIntersectionObserver {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+        takeRecords() {
+          return [];
+        }
+      }
+      (global as any).IntersectionObserver = StubIntersectionObserver;
+
+      mockUseFindManyProjectIntegration.mockReturnValue({
+        data: [
+          {
+            id: "pi-61",
+            integrationId: 61,
+            isActive: true,
+            config: {
+              externalProjectKey: "5",
+              defaultIssueType: "9",
+              defaultIssueTypeName: "General",
+            },
+            integration: { id: 61, name: "Mantis", provider: "MANTISBT" },
+          },
+        ],
+      });
+      mockUseFindManyIntegrationProject.mockReturnValue({ data: [] });
+
+      fieldRequests = [];
+      createBody = undefined;
+      global.fetch = vi.fn(async (url: string, init?: RequestInit) => {
+        if (url.includes("/issue-type-fields")) {
+          fieldRequests.push(url);
+          return { ok: true, status: 200, json: async () => ({ fields }) };
+        }
+        if (url.includes("/create-issue")) {
+          createBody = JSON.parse(String(init?.body));
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ id: 1, key: "#1" }),
+          };
+        }
+        if (url.includes("/auth")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ authenticated: true }),
+          };
+        }
+        return { ok: true, status: 200, json: async () => ({}) };
+      }) as any;
+    });
+
+    it("shows the project's custom fields with their defaults and sends the values", async () => {
+      render(<CreateIssueDialog {...defaultProps} />);
+
+      await waitFor(() => {
+        expect(screen.getByLabelText(/Build/)).toBeTruthy();
+      });
+      expect(fieldRequests[0]).toContain(
+        "/api/integrations/61/issue-type-fields?issueTypeId=9&projectKey=5"
+      );
+      expect((screen.getByLabelText(/Build/) as HTMLInputElement).value).toBe(
+        "nightly"
+      );
+      const date = screen.getByLabelText(/Found on/) as HTMLInputElement;
+      expect(date.type).toBe("date");
+      const steps = screen.getByLabelText(/Steps/);
+      expect(steps.tagName).toBe("TEXTAREA");
+
+      fireEvent.change(date, { target: { value: "2026-11-23" } });
+      fireEvent.change(steps, { target: { value: "Open the page" } });
+      fireEvent.change(screen.getAllByRole("textbox")[0], {
+        target: { value: "Broken login" },
+      });
+      const form = document.querySelector("form");
+      if (form) {
+        fireEvent.submit(form);
+      }
+
+      await waitFor(() => {
+        expect(createBody).toBeDefined();
+      });
+      expect(createBody?.issueType).toBe("9");
+      expect(createBody?.customFields).toEqual({
+        "1": "nightly",
+        "2": "2026-11-23",
+        "3": "Open the page",
+        "4": ["Safari"],
+      });
+    });
+  });
+});

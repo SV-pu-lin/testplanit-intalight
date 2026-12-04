@@ -1,0 +1,64 @@
+welcome:
+  label: Welcome
+  description: Posts welcoming users to TestPlanIt
+  permalink: /welcome
+
+introduction:
+  label: Introduction
+  description: Introductory posts about TestPlanIt features or concepts
+  permalink: /introduction
+
+opensource:
+  label: Open Source
+  description: Posts about open source and community
+  permalink: /opensource
+
+announcement:
+  label: Announcement
+  description: Important announcements and news
+  permalink: /announcement
+
+release:
+  label: Release
+  description: Release notes and version updates
+  permalink: /release
+
+integration:
+  label: Integration
+  description: Posts about integrations with testing tools and frameworks
+  permalink: /integration
+
+best-practices:
+  label: Best Practices
+  description: Testing best practices and proven methodologies
+  permalink: /best-practices
+
+thought-leadership:
+  label: Thought Leadership
+  description: Industry insights and perspectives on test management
+  permalink: /thought-leadership
+
+test-management:
+  label: Test Management
+  description: Posts about test case management strategies and approaches
+  permalink: /test-management
+
+security:
+  label: Security
+  description: Posts about security features, authentication, and access control
+  permalink: /security
+
+api:
+  label: API
+  description: Posts about TestPlanIt's APIs and programmatic access
+  permalink: /api
+
+data-lake:
+  label: Data Lake
+  description: Posts about exporting test data into data lakes and warehouses
+  permalink: /data-lake
+
+analytics:
+  label: Analytics
+  description: Posts about analytics, reporting, and test data insights
+  permalink: /analytics

@@ -1,0 +1,144 @@
+services:
+  dev:
+    container_name: testplanit-dev
+    build:
+      context: .. # repo root: single root pnpm-lock.yaml + pnpm-workspace.yaml
+      target: development # Use the 'development' stage from Dockerfile
+      dockerfile: testplanit/Dockerfile
+    env_file:
+      - .env.development # Load development environment variables
+    environment:
+      VALKEY_URL: "valkey://valkey:6379" # Valkey connection URL
+    volumes:
+      - .:/app/testplanit # Mount source code for hot-reloading
+      - /app/testplanit/node_modules # Prevent host node_modules from overwriting container's
+      - /app/testplanit/.next # Prevent host .next from overwriting container's
+    ports:
+      - "${DOCKER_DEV_APP_PORT:-3000}:3000"
+    # Use wait script, then execute next dev directly from node_modules
+    entrypoint:
+      [
+        "/usr/local/bin/wait-for-postgres.sh",
+        "postgres",
+        "5432",
+        "./node_modules/.bin/next",
+        "dev",
+      ]
+    networks:
+      - testplanit-net
+    depends_on:
+      # Wait for the db-init service to complete successfully
+      db-init:
+        condition: service_completed_successfully
+      # Also depends on postgres itself (though implicitly covered by db-init)
+      postgres:
+        condition: service_healthy
+      # Add dependency on Valkey
+      valkey:
+        condition: service_healthy
+
+  workers-dev:
+    container_name: testplanit-workers-dev
+    build:
+      context: ..
+      target: workers
+      dockerfile: testplanit/Dockerfile
+    env_file:
+      - .env.development
+    environment:
+      VALKEY_URL: "valkey://valkey:6379"
+      NODE_ENV: development
+    networks:
+      - testplanit-net
+    depends_on:
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
+
+  db-init:
+    # Use the same build context and target as the dev service
+    build:
+      context: .. # repo root: single root pnpm-lock.yaml + pnpm-workspace.yaml
+      target: development # Uses the same base image with deps installed
+      dockerfile: testplanit/Dockerfile
+    env_file:
+      - .env.development # Needs DB_URL and other env vars for prisma/zenstack
+    working_dir: /app/testplanit # Set working directory for commands within the container
+    # Apply migrations and seed database
+    command:
+      [
+        "sh",
+        "-c",
+        "echo 'Waiting for DB...' && /usr/local/bin/wait-for-postgres.sh postgres 5432 -- echo 'DB ready, applying migrations...' && npx zenstack migrate deploy --schema schema.zmodel --no-version-check && echo 'Migrations applied, seeding...' && pnpm tsx db/seed.ts && echo 'DB initialized and seeded.'",
+      ]
+    networks:
+      - testplanit-net
+    depends_on:
+      postgres:
+        condition: service_healthy # Wait for postgres healthcheck
+
+  postgres:
+    container_name: testplanit-postgres
+    image: postgres:18-alpine # Use a specific Postgres version
+    # See docker-compose.prod.yml for why this is raised above Docker's 64MB
+    # default: Postgres parallel query workers allocate their shared memory
+    # segments in /dev/shm, and report queries exhaust the default.
+    shm_size: 256mb
+    environment:
+      POSTGRES_USER: user # Must match the user in DATABASE_URL
+      POSTGRES_PASSWORD: password # Must match the password in DATABASE_URL
+      POSTGRES_DB: testplanit_dev # Creates this DB initially. Prod app uses testplanit_prod
+      # ICU as the default collation provider: the alpine image's musl libc
+      # cannot collate locales, so without this every ORDER BY on text sorts in
+      # byte order (all capitals before all lowercase). Only applies when the
+      # data volume is first initialized; existing databases are covered by the
+      # app's migrations, which re-collate the sorted display-name columns.
+      POSTGRES_INITDB_ARGS: "--locale-provider=icu --icu-locale=und"
+      # Postgres 18 defaults PGDATA to a version-specific subdirectory
+      # (/var/lib/postgresql/18/docker) and expects the volume mounted at
+      # /var/lib/postgresql instead of .../data. Pin the old flat layout so the
+      # mount path below doesn't have to change across major-version bumps, and
+      # to avoid a still-open docker-library/postgres detection bug around the
+      # new layout (github.com/docker-library/postgres/issues/1400).
+      PGDATA: /var/lib/postgresql/data
+    # Named volume, not a bind mount: Postgres's data directory must never live
+    # inside the build context (context: .. at the repo root). Once Postgres has
+    # run, it chmods the directory 0700, which makes BuildKit's context walker
+    # fail with "permission denied" on any subsequent `docker compose build`.
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    ports:
+      - "${DOCKER_POSTGRES_PORT:-5432}:5432" # Expose Postgres on configurable host port
+    networks:
+      - testplanit-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U user -d testplanit_dev"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  valkey:
+    container_name: testplanit-valkey
+    image: valkey/valkey:8-alpine
+    ports:
+      - "${DOCKER_VALKEY_PORT:-6379}:6379"
+    networks:
+      - testplanit-net
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - ./docker-data/valkey:/data
+
+networks:
+  testplanit-net:
+    driver: bridge
+
+volumes:
+  postgres-data:
+    name: testplanit-postgres-data

@@ -1,0 +1,221 @@
+# Self-Host Image Release
+#
+# Publishes the PUBLIC, domain-agnostic images that the Helm chart and
+# docker-compose self-hosters pull. Unlike the SaaS images (release.yml), these:
+#   - are built with SELF_HOSTED=true (Next image optimizer off, no baked
+#     BASE_DOMAIN) so one image runs on ANY host/domain, and
+#   - are MULTI-ARCH (linux/amd64 + linux/arm64) so they run on standard x86
+#     EKS/GKE/AKS nodegroups as well as arm64 / Graviton.
+#
+# Built the same way as the docs image (docs-release.yml): each arch natively on
+# its own self-hosted runner, then merged into a multi-arch manifest.
+#
+# Images published (see docker-bake.hcl "selfhost" group):
+#   ghcr.io/testplanit/testplanit-selfhost:<version>            (server)
+#   ghcr.io/testplanit/testplanit-selfhost:<version>-workers    (workers)
+#   :latest / :latest-workers  (only when the tag is the newest semver)
+#   :X.Y-beta / :X.Y-beta-workers  (only for a vX.Y.Z-beta.N prerelease)
+name: Release Self-Host Images
+
+on:
+  push:
+    tags:
+      - 'v*'
+      # Prerelease tag pushes are ignored here; semantic-release.yml dispatches
+      # this workflow for every release, betas included.
+      - '!v*-*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to build (e.g., v1.0.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build-amd64:
+    runs-on: [self-hosted, linux, x64]
+    permissions:
+      contents: read
+      packages: write
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+      with:
+        ref: ${{ github.event.inputs.tag || github.ref_name }}
+
+    - name: Set lowercase repo owner
+      run: echo "OWNER_LC=$(echo ${{ github.repository_owner }} | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
+
+    - name: Set up Docker Buildx
+      uses: docker/setup-buildx-action@v4
+
+    - name: Log in to GitHub Container Registry
+      uses: docker/login-action@v4
+      with:
+        registry: ghcr.io
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+
+    - name: Generate version info
+      run: |
+        cd testplanit
+        node scripts/generate-version.js
+        mkdir -p public && cp public/version.json .docker-version.json || echo "version file not generated"
+
+    - name: Build & push amd64 self-host images
+      working-directory: ./testplanit
+      env:
+        NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: ${{ secrets.NEXT_SERVER_ACTIONS_ENCRYPTION_KEY }}
+      run: |
+        VERSION="${{ github.event.inputs.tag || github.ref_name }}"; VERSION_NUM="${VERSION#v}"
+        REG="ghcr.io/${OWNER_LC}/testplanit-selfhost"
+        docker buildx bake -f docker-bake.hcl --allow=fs.read=.. --push selfhost \
+          --set "*.platform=linux/amd64" \
+          --set "*.args.VERSION=${VERSION}" \
+          --set "*.args.GIT_COMMIT=${{ github.sha }}" \
+          --set "production-selfhost.tags=${REG}:${VERSION_NUM}-amd64" \
+          --set "workers-selfhost.tags=${REG}:${VERSION_NUM}-workers-amd64"
+
+  build-arm64:
+    runs-on: [self-hosted, macOS, arm64]
+    permissions:
+      contents: read
+      packages: write
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+      with:
+        ref: ${{ github.event.inputs.tag || github.ref_name }}
+
+    - name: Set lowercase repo owner
+      run: echo "OWNER_LC=$(echo ${{ github.repository_owner }} | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
+
+    - name: Start Colima
+      run: |
+        if ! colima status 2>/dev/null; then
+          colima start --cpu 6 --memory 24
+        fi
+        docker context use colima
+
+    - name: Set up Docker Buildx
+      uses: docker/setup-buildx-action@v4
+
+    - name: Log in to GitHub Container Registry
+      uses: docker/login-action@v4
+      with:
+        registry: ghcr.io
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+
+    - name: Generate version info
+      run: |
+        cd testplanit
+        node scripts/generate-version.js
+        mkdir -p public && cp public/version.json .docker-version.json || echo "version file not generated"
+
+    - name: Build & push arm64 self-host images
+      working-directory: ./testplanit
+      env:
+        NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: ${{ secrets.NEXT_SERVER_ACTIONS_ENCRYPTION_KEY }}
+      run: |
+        VERSION="${{ github.event.inputs.tag || github.ref_name }}"; VERSION_NUM="${VERSION#v}"
+        REG="ghcr.io/${OWNER_LC}/testplanit-selfhost"
+        docker buildx bake -f docker-bake.hcl --allow=fs.read=.. --push selfhost \
+          --set "*.platform=linux/arm64" \
+          --set "*.args.VERSION=${VERSION}" \
+          --set "*.args.GIT_COMMIT=${{ github.sha }}" \
+          --set "production-selfhost.tags=${REG}:${VERSION_NUM}-arm64" \
+          --set "workers-selfhost.tags=${REG}:${VERSION_NUM}-workers-arm64"
+
+  merge-manifests:
+    needs: [build-amd64, build-arm64]
+    runs-on: [self-hosted]
+    permissions:
+      contents: read
+      packages: write
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+      with:
+        ref: ${{ github.event.inputs.tag || github.ref_name }}
+        fetch-depth: 0  # tags for the 'latest' comparison
+
+    - name: Set lowercase repo owner
+      run: echo "OWNER_LC=$(echo ${{ github.repository_owner }} | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
+
+    - name: Log in to GitHub Container Registry
+      uses: docker/login-action@v4
+      with:
+        registry: ghcr.io
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+
+    - name: Create multi-arch manifests
+      run: |
+        VERSION="${{ github.event.inputs.tag || github.ref_name }}"; VERSION_NUM="${VERSION#v}"
+        REG="ghcr.io/${OWNER_LC}/testplanit-selfhost"
+
+        # server (production)
+        docker buildx imagetools create -t "${REG}:${VERSION_NUM}" -t "${REG}:${VERSION}" \
+          "${REG}:${VERSION_NUM}-amd64" "${REG}:${VERSION_NUM}-arm64"
+        # workers
+        docker buildx imagetools create -t "${REG}:${VERSION_NUM}-workers" -t "${REG}:${VERSION}-workers" \
+          "${REG}:${VERSION_NUM}-workers-amd64" "${REG}:${VERSION_NUM}-workers-arm64"
+
+    - name: Move 'latest' if this is the newest release
+      run: |
+        VERSION="${{ github.event.inputs.tag || github.ref_name }}"; VERSION_NUM="${VERSION#v}"
+        REG="ghcr.io/${OWNER_LC}/testplanit-selfhost"
+        LATEST_TAG=$(git tag -l 'v*.*.*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1)
+        echo "Current: $VERSION, newest semver: $LATEST_TAG"
+        if [ "$VERSION" = "$LATEST_TAG" ]; then
+          docker buildx imagetools create -t "${REG}:latest"         "${REG}:${VERSION_NUM}"
+          docker buildx imagetools create -t "${REG}:latest-workers" "${REG}:${VERSION_NUM}-workers"
+        else
+          echo "Skipping 'latest' — $VERSION is not the newest release"
+        fi
+
+    # A prerelease also moves a floating channel tag for its release line
+    # (v1.1.0-beta.3 → :1.1-beta / :1.1-beta-workers), so a self-hoster
+    # tracking the beta line pulls the newest beta without editing a version.
+    # The final release of the line never touches it.
+    - name: Move the beta channel tag if this is a prerelease
+      run: |
+        VERSION="${{ github.event.inputs.tag || github.ref_name }}"; VERSION_NUM="${VERSION#v}"
+        REG="ghcr.io/${OWNER_LC}/testplanit-selfhost"
+        if [[ "$VERSION" =~ ^v([0-9]+\.[0-9]+)\.[0-9]+-beta\.[0-9]+$ ]]; then
+          CHANNEL="${BASH_REMATCH[1]}-beta"
+          echo "Moving channel tag ${CHANNEL} to ${VERSION_NUM}"
+          docker buildx imagetools create -t "${REG}:${CHANNEL}"         "${REG}:${VERSION_NUM}"
+          docker buildx imagetools create -t "${REG}:${CHANNEL}-workers" "${REG}:${VERSION_NUM}-workers"
+        else
+          echo "Not a beta prerelease — no channel tag to move"
+        fi
+
+    # The Helm chart ships from here too, after the images it references exist.
+    # Publishing it by hand is what let the chart drift to 0.1.1 while the app
+    # reached 1.0.0.
+    - name: Set up Helm
+      uses: azure/setup-helm@v4
+
+    - name: Package and publish the Helm chart
+      run: |
+        VERSION="${{ github.event.inputs.tag || github.ref_name }}"; VERSION_NUM="${VERSION#v}"
+
+        # version and appVersion are set from the release tag rather than read
+        # from Chart.yaml, so the published chart can never disagree with the
+        # release it deploys. Chart.yaml keeps its own values for local `helm
+        # template`/`lint`; only the published artifact is stamped here.
+        helm package testplanit/helm/testplanit \
+          --version "${VERSION_NUM}" \
+          --app-version "${VERSION_NUM}" \
+          -d "${RUNNER_TEMP}"
+
+        echo "${{ secrets.GITHUB_TOKEN }}" | \
+          helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+        helm push "${RUNNER_TEMP}/testplanit-${VERSION_NUM}.tgz" \
+          "oci://ghcr.io/${OWNER_LC}/charts"

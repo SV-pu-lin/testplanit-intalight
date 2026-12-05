@@ -715,7 +715,7 @@
       "failedToUpdateRepositoryStatus": "更新存储库状态失败"
     },
     "pageTitles": {
-      "appName": "测试计划",
+      "appName": "QA自动化平台",
       "dashboard": "仪表板",
       "twoFactorVerification": "双因素验证",
       "changePassword": "更改密码",
@@ -882,7 +882,7 @@
     "for": "为了",
     "and": "和",
     "branding": {
-      "logoAlt": "TestPlanIt 标志"
+      "logoAlt": "QA自动化平台"
     },
     "table": {
       "columns": {

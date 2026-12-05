@@ -715,7 +715,7 @@
       "failedToUpdateRepositoryStatus": "Failed to update repository status"
     },
     "pageTitles": {
-      "appName": "TestPlanIt",
+      "appName": "QA自动化平台",
       "dashboard": "Dashboard",
       "twoFactorVerification": "Two-Factor Verification",
       "changePassword": "Change Password",
@@ -882,7 +882,7 @@
     "for": "for",
     "and": "and",
     "branding": {
-      "logoAlt": "TestPlanIt Logo"
+      "logoAlt": "QA自动化平台"
     },
     "table": {
       "columns": {

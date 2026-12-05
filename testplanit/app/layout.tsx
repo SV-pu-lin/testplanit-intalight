@@ -11,7 +11,6 @@ import { CSP_NONCE_HEADER } from "~/lib/contentSecurityPolicy";
 
 export const metadata: Metadata = {
   title: {
-    template: "%s | QA自动化平台",
     default: "QA自动化平台 - 测试管理平台",
   },
   description:

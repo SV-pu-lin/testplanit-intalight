@@ -11,11 +11,11 @@ import { CSP_NONCE_HEADER } from "~/lib/contentSecurityPolicy";
 
 export const metadata: Metadata = {
   title: {
-    template: "%s | TestPlanIt",
-    default: "TestPlanIt - Modern Test Management Platform",
+    template: "%s | QA自动化平台",
+    default: "QA自动化平台 - 测试管理平台",
   },
   description:
-    "Streamline your software testing with TestPlanIt's powerful test case management, execution tracking, and comprehensive reporting tools.",
+    "QA自动化平台：测试用例管理、执行跟踪与质量报告。",
   // Next does not prefix icon paths or absolute-URL metadata with basePath.
   icons: {
     icon: { url: withBasePath("/tpi_app_icon.svg"), type: "image/svg+xml" },
@@ -27,18 +27,18 @@ export const metadata: Metadata = {
       : "https://app.testplanit.com"
   ),
   openGraph: {
-    title: "TestPlanIt - Modern Test Management Platform",
+    title: "QA自动化平台 - 测试管理平台",
     description:
-      "Streamline your software testing with TestPlanIt's powerful test case management, execution tracking, and comprehensive reporting tools.",
-    siteName: "TestPlanIt",
+      "QA自动化平台：测试用例管理、执行跟踪与质量报告。",
+    siteName: "QA自动化平台",
     locale: "en_US",
     type: "website",
   },
   twitter: {
     card: "summary",
-    title: "TestPlanIt - Modern Test Management Platform",
+    title: "QA自动化平台 - 测试管理平台",
     description:
-      "Streamline your software testing with TestPlanIt's powerful test case management, execution tracking, and comprehensive reporting tools.",
+      "QA自动化平台：测试用例管理、执行跟踪与质量报告。",
   },
 };
 

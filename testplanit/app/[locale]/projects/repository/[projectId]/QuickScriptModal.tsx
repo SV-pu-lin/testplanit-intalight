@@ -67,6 +67,45 @@ function stripFences(code: string): string {
     .trim();
 }
 
+function wait(ms: number): Promise<void> {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  setTimeout(resolve, ms);
+  return promise;
+}
+
+function readPublishResponse(text: string): {
+  prUrl?: string;
+  errorMessage?: string;
+} | null {
+  if (!text) return null;
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!value || typeof value !== "object") return null;
+
+  const result: { prUrl?: string; errorMessage?: string } = {};
+  if ("prUrl" in value && typeof value.prUrl === "string") {
+    result.prUrl = value.prUrl;
+  }
+  if ("error" in value) {
+    const error = value.error;
+    if (typeof error === "string") {
+      result.errorMessage = error;
+    } else if (
+      error &&
+      typeof error === "object" &&
+      "message" in error &&
+      typeof error.message === "string"
+    ) {
+      result.errorMessage = error.message;
+    }
+  }
+  return result;
+}
+
 /**
  * Consume the SSE stream from /api/export/ai-stream.
  * Calls `onChunk` for each text delta so the caller can update UI live.
@@ -445,32 +484,63 @@ export function QuickScriptModal({
 
     setIsPublishing(true);
     setPublishUrl(null);
+    const body = JSON.stringify({
+      projectId,
+      caseId: result.caseId,
+      templateId: parseInt(effectiveTemplateId, 10),
+      code: result.code,
+      generatedBy: result.generatedBy,
+      truncated: result.truncated === true,
+      contextFiles: result.contextFiles ?? [],
+    });
+
     try {
-      const response = await apiFetch("/api/export/quickscript/publish", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          projectId,
-          caseId: result.caseId,
-          templateId: parseInt(effectiveTemplateId, 10),
-          code: result.code,
-          generatedBy: result.generatedBy,
-          truncated: result.truncated === true,
-          contextFiles: result.contextFiles ?? [],
-        }),
-      });
-      const payload = await response.json().catch(() => null);
-      if (!response.ok) {
-        throw new Error(
-          payload?.error?.message ||
-            payload?.error ||
-            `Publish failed: HTTP ${response.status}`
-        );
+      let lastError: Error | null = null;
+      // The first publish after a deploy can be rejected before the route runs
+      // (empty 400 from the edge/body handling). Retry once for that transient
+      // case; validation errors with a JSON body are shown immediately.
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        let response: Response;
+        let text: string;
+        try {
+          response = await apiFetch("/api/export/quickscript/publish", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body,
+          });
+          text = await response.text();
+        } catch (error) {
+          lastError =
+            error instanceof Error ? error : new Error("Publish failed");
+          if (attempt === 0) {
+            await wait(700);
+            continue;
+          }
+          throw lastError;
+        }
+
+        const payload = readPublishResponse(text);
+        if (response.ok) {
+          setPublishUrl(payload?.prUrl ?? null);
+          toast.success(tAi("publishSuccess"), {
+            description: payload?.prUrl ?? undefined,
+          });
+          return;
+        }
+
+        const message =
+          payload?.errorMessage ?? `Publish failed: HTTP ${response.status}`;
+        const transient =
+          response.status >= 500 ||
+          (response.status === 400 && payload === null);
+        if (attempt === 0 && transient) {
+          lastError = new Error(message);
+          await wait(700);
+          continue;
+        }
+        throw new Error(message);
       }
-      setPublishUrl(payload?.prUrl ?? null);
-      toast.success(tAi("publishSuccess"), {
-        description: payload?.prUrl ?? undefined,
-      });
+      throw lastError ?? new Error("Publish failed");
     } catch (error) {
       toast.error(tAi("publishError"), {
         description: error instanceof Error ? error.message : undefined,

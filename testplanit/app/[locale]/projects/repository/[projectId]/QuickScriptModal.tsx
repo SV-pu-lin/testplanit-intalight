@@ -7,8 +7,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   checkAiExportAvailable,
-  generateAiExport,
-  generateAiExportBatch,
   type AiExportResult,
 } from "~/app/actions/aiExportActions";
 import { fetchCasesForQuickScript } from "~/app/actions/quickScriptActions";
@@ -588,33 +586,55 @@ export function QuickScriptModal({
     }
   }, []);
 
-  // Retry handler — for batch mode regenerates the whole file; otherwise retries a single case
+  // Retry handler — regenerates through the SSE route so nginx's 300s
+  // `/api/export/` timeout applies (the sync server actions were capped by
+  // nginx's default 60s proxy_read_timeout on `/` and returned 504).
   const handleRetry = useCallback(
     async (caseId: number) => {
       if (!effectiveTemplateId) return;
+      const templateId = parseInt(effectiveTemplateId);
+      const signal = new AbortController().signal;
 
       if (isBatchMode) {
-        const result = await generateAiExportBatch({
-          caseIds: selectedCaseIds,
-          projectId,
-          templateId: parseInt(effectiveTemplateId),
-          cases: casesDataRef.current,
-        });
-        setPreviewResults([result]);
+        const raw = await streamExportCase(
+          {
+            mode: "batch",
+            caseIds: selectedCaseIds,
+            projectId,
+            templateId,
+            cases: casesDataRef.current,
+          },
+          signal,
+          () => {}
+        );
+        setPreviewResults([
+          {
+            ...raw,
+            caseId: selectedCaseIds[0],
+            caseName: `Combined (${casesDataRef.current.length} tests)`,
+          },
+        ]);
         return;
       }
 
       const idx = previewResults.findIndex((r) => r.caseId === caseId);
       if (idx === -1) return;
+      const caseData = casesDataRef.current[idx];
+      if (!caseData) return;
 
-      const result = await generateAiExport({
-        caseId,
-        projectId,
-        templateId: parseInt(effectiveTemplateId),
-        caseData: casesDataRef.current[idx],
-      });
+      const raw = await streamExportCase(
+        {
+          mode: "single",
+          caseId,
+          projectId,
+          templateId,
+          caseData,
+        },
+        signal,
+        () => {}
+      );
       const updated = [...previewResults];
-      updated[idx] = result;
+      updated[idx] = { ...raw, caseId, caseName: caseData.name };
       setPreviewResults(updated);
     },
     [

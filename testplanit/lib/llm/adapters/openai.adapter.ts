@@ -281,7 +281,9 @@ export class OpenAIAdapter extends BaseLlmAdapter {
 
             try {
               const chunk = JSON.parse(data) as OpenAIStreamChunk;
-              const choice = chunk.choices[0];
+              const choice = chunk.choices?.[0];
+              // Usage-only / keepalive chunks carry no choices.
+              if (!choice) continue;
               const mappedFinishReason = choice.finish_reason
                 ? this.mapFinishReason(choice.finish_reason)
                 : undefined;

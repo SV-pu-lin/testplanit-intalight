@@ -10,13 +10,18 @@ ARG NODE_IMAGE=node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683
 # the app at /app/testplanit; pnpm is provisioned by corepack from the pinned
 # packageManager in the root package.json.
 
+# ---- Alpine base with pinned mirror (one cached layer shared by all stages) ----
+FROM ${NODE_IMAGE} AS node-mirror
+ARG APK_MIRROR=mirrors.cloud.tencent.com
+RUN sed -i "s|dl-cdn.alpinelinux.org|${APK_MIRROR}|g" /etc/apk/repositories
+
 # ---- Base (workspace install + app build prep) ----
-FROM ${NODE_IMAGE} AS base
+FROM node-mirror AS base
 WORKDIR /app
-RUN apk add --no-cache libc6-compat
+RUN --mount=type=cache,id=apk-cache,target=/var/cache/apk,sharing=locked apk add libc6-compat
 # Build tools for native addons (bcrypt, etc.)
-RUN apk add --no-cache --virtual .gyp python3 make g++
-RUN apk add --no-cache postgresql-client curl
+RUN --mount=type=cache,id=apk-cache,target=/var/cache/apk,sharing=locked apk add --virtual .gyp python3 make g++
+RUN --mount=type=cache,id=apk-cache,target=/var/cache/apk,sharing=locked apk add postgresql-client curl
 RUN corepack enable
 
 # Workspace manifests + lockfile first, for better layer caching. Every member's
@@ -35,7 +40,9 @@ COPY packages/wdio-testplanit-reporter/package.json ./packages/wdio-testplanit-r
 COPY patches ./patches/
 
 # Install testplanit's dependencies (includes the @testplanit/api workspace pkg).
-RUN pnpm install --frozen-lockfile --filter testplanit --ignore-scripts
+RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store,sharing=locked \
+    --mount=type=cache,id=corepack,target=/root/.cache/node/corepack,sharing=locked \
+    pnpm install --frozen-lockfile --filter testplanit --ignore-scripts
 
 # App source, plus the @testplanit/api workspace package it imports. Its built
 # dist is committed (and un-ignored in .dockerignore); without it the workspace
@@ -70,7 +77,9 @@ ENV NODE_OPTIONS="--max-old-space-size=8192"
 # without it generate uses the default output dir and the build stage's
 # `next build` cannot resolve `~/zenstack/models`. (Install runs with
 # --ignore-scripts, so the postinstall generate never fires here.)
-RUN pnpm zenstack generate --schema schema.zmodel -o zenstack
+RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store,sharing=locked \
+    --mount=type=cache,id=corepack,target=/root/.cache/node/corepack,sharing=locked \
+    pnpm zenstack generate --schema schema.zmodel -o zenstack
 # The production stage installs the same CLI globally for `migrate deploy` at
 # boot; recording the resolved version here keeps the two from drifting.
 RUN node -p "require('./node_modules/@zenstackhq/cli/package.json').version" > /app/zenstack-cli-version
@@ -86,10 +95,10 @@ EXPOSE 3000
 CMD ["npm", "run", "dev"]
 
 # ---- Production Dependencies (self-contained via pnpm deploy) ----
-FROM ${NODE_IMAGE} AS deps
+FROM node-mirror AS deps
 WORKDIR /app
-RUN apk add --no-cache libc6-compat
-RUN apk add --no-cache --virtual .gyp python3 make g++
+RUN --mount=type=cache,id=apk-cache,target=/var/cache/apk,sharing=locked apk add libc6-compat
+RUN --mount=type=cache,id=apk-cache,target=/var/cache/apk,sharing=locked apk add --virtual .gyp python3 make g++
 RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc* ./
 COPY testplanit/package.json ./testplanit/
@@ -102,7 +111,9 @@ COPY packages/wdio-testplanit-reporter/package.json ./packages/wdio-testplanit-r
 # Dependency patches referenced by pnpm-workspace.yaml#patchedDependencies; the
 # frozen install reads these, so they must be present before it runs.
 COPY patches ./patches/
-RUN pnpm install --frozen-lockfile --filter testplanit --ignore-scripts
+RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store,sharing=locked \
+    --mount=type=cache,id=corepack,target=/root/.cache/node/corepack,sharing=locked \
+    pnpm install --frozen-lockfile --filter testplanit --ignore-scripts
 # Produce a self-contained production node_modules for testplanit (no symlinks
 # pointing outside the deploy dir), suitable for copying into the final images.
 COPY testplanit/ ./testplanit/
@@ -111,7 +122,9 @@ COPY testplanit/ ./testplanit/
 COPY packages/api ./packages/api/
 # Some workspace patches target the docs site, which testplanit's production
 # dependencies never include; pnpm 12 fails a deploy on unused patches.
-RUN pnpm_config_allow_unused_patches=true pnpm --filter=testplanit deploy --prod --legacy --ignore-scripts /app/deploy
+RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store,sharing=locked \
+    --mount=type=cache,id=corepack,target=/root/.cache/node/corepack,sharing=locked \
+    pnpm_config_allow_unused_patches=true pnpm --filter=testplanit deploy --prod --legacy --ignore-scripts /app/deploy
 # Rebuild native modules in the deployed tree.
 RUN cd /app/deploy && npm rebuild bcrypt sharp 2>/dev/null || true
 RUN apk del .gyp
@@ -192,7 +205,7 @@ RUN --mount=type=secret,id=next_actions_key,env=NEXT_SERVER_ACTIONS_ENCRYPTION_K
     npm run build
 
 # ---- Production ----
-FROM ${NODE_IMAGE} AS production
+FROM node-mirror AS production
 WORKDIR /app
 # Read at runtime by app/actions/uploadFile.ts, and by docker-entrypoint.sh to
 # re-sync Next's frozen server-action body limit. Defaulted from the same build
@@ -209,12 +222,13 @@ ENV BASE_PATH=${BASE_PATH}
 ENV NEXT_PUBLIC_BASE_PATH=${BASE_PATH}
 ENV NODE_ENV=production
 ENV NODE_OPTIONS="--max-old-space-size=4096"
-RUN apk add --no-cache curl
+RUN --mount=type=cache,id=apk-cache,target=/var/cache/apk,sharing=locked apk add curl
 
 RUN addgroup -g 1001 -S nodejs
 RUN adduser -S nextjs -u 1001
 
-RUN npm install -g pm2 && pm2 install pm2-logrotate && \
+RUN --mount=type=cache,id=npm-cache,target=/root/.npm,sharing=locked \
+    npm install -g pm2 && pm2 install pm2-logrotate && \
     pm2 set pm2-logrotate:max_size 50M && \
     pm2 set pm2-logrotate:retain 3 && \
     pm2 set pm2-logrotate:compress true && \
@@ -253,14 +267,15 @@ COPY --from=build --chown=nextjs:nodejs /app/testplanit/docker-entrypoint.sh ./t
 RUN chmod +x ./testplanit/docker-entrypoint.sh
 
 WORKDIR /app/testplanit
-RUN npm install -g tsx
+RUN --mount=type=cache,id=npm-cache,target=/root/.npm,sharing=locked npm install -g tsx
 # ZenStack CLI for `zenstack migrate deploy` in docker-entrypoint.sh (the prod
 # deploy tree is --prod, so the devDep CLI isn't present; install it globally).
 # The version is the one the workspace lockfile resolved, recorded by the base
 # stage, so the boot-time CLI always matches the project's devDependency. It
 # pulls Prisma's schema engine internally to apply the migrations.
 COPY --from=build /app/zenstack-cli-version /tmp/zenstack-cli-version
-RUN npm install -g "@zenstackhq/cli@$(cat /tmp/zenstack-cli-version)" && rm /tmp/zenstack-cli-version
+RUN --mount=type=cache,id=npm-cache,target=/root/.npm,sharing=locked \
+    npm install -g "@zenstackhq/cli@$(cat /tmp/zenstack-cli-version)" && rm /tmp/zenstack-cli-version
 
 USER nextjs
 EXPOSE 3000
@@ -279,7 +294,7 @@ LABEL org.opencontainers.image.source="https://github.com/TestPlanIt/testplanit"
       org.opencontainers.image.version="${VERSION}"
 
 # ---- Workers ----
-FROM ${NODE_IMAGE} AS workers
+FROM node-mirror AS workers
 # Mirrors the build-time prefix for server code that reads it at runtime
 # (lib/basePath.ts), and for `next start`, which re-reads next.config.ts.
 # Empty at the root.
@@ -289,20 +304,21 @@ ENV NEXT_PUBLIC_BASE_PATH=${BASE_PATH}
 ENV NODE_ENV=production
 WORKDIR /app/testplanit
 # git: the repo-cache worker reads Bitbucket repositories with a shallow fetch.
-RUN apk add --no-cache postgresql-client git
+RUN --mount=type=cache,id=apk-cache,target=/var/cache/apk,sharing=locked apk add postgresql-client git
 # System chromium for the URL-crawl screenshot capture. playwright-core
 # drives it — no browser download. Capture is ON by default in this image;
 # set CRAWL_SCREENSHOTS=false in the deployment env to disable.
-RUN apk add --no-cache chromium nss freetype harfbuzz ca-certificates ttf-freefont
+RUN --mount=type=cache,id=apk-cache,target=/var/cache/apk,sharing=locked apk add chromium nss freetype harfbuzz ca-certificates ttf-freefont
 ENV CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium-browser
 ENV CRAWL_SCREENSHOTS=true
-RUN npm install -g pm2 && pm2 install pm2-logrotate && \
+RUN --mount=type=cache,id=npm-cache,target=/root/.npm,sharing=locked \
+    npm install -g pm2 && pm2 install pm2-logrotate && \
     pm2 set pm2-logrotate:max_size 50M && \
     pm2 set pm2-logrotate:retain 3 && \
     pm2 set pm2-logrotate:compress true && \
     pm2 set pm2-logrotate:workerInterval 60 && \
     pm2 set pm2-logrotate:rotateInterval '0 0 * * *'
-RUN npm install -g tsx
+RUN --mount=type=cache,id=npm-cache,target=/root/.npm,sharing=locked npm install -g tsx
 
 COPY --from=build /app/testplanit/dist ./dist
 COPY --from=build /app/testplanit/scheduler.ts ./scheduler.ts

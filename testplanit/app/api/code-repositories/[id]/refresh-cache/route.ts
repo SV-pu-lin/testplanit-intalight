@@ -2,6 +2,8 @@ import { getCurrentTenantId } from "@/lib/multiTenantDb";
 import { baseDb } from "@/lib/db";
 import { getServerSession } from "next-auth/next";
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod/v4";
+import { authorizeProjectAdminForProject } from "~/lib/integrations/importAuthorization";
 import { getRepoCacheQueue } from "~/lib/queues";
 import { enqueueRepoJob } from "~/lib/services/impact/repoJobs";
 import { authOptions } from "~/server/auth";
@@ -10,54 +12,65 @@ interface RouteParams {
   params: Promise<{ id: string }>;
 }
 
+const bodySchema = z.object({
+  projectConfigId: z.coerce.number().int().positive(),
+});
+
+/**
+ * POST /api/code-repositories/[id]/refresh-cache
+ * This endpoint kicks off a code-repository cache refresh (file listings +
+ * contents). The actual fetch runs in the repo-cache worker so a
+ * rate-limited provider can't time out (or HTML-error) the HTTP request —
+ * the UI polls the config's cacheStatus for completion.
+ */
 export async function POST(req: NextRequest, { params }: RouteParams) {
-  // This endpoint kicks off a code-repository cache refresh (file listings +
-  // contents). Admin/project-admin surface, cache hygiene with no business
-  // object mutation. The actual fetch runs in the repo-cache worker so a
-  // rate-limited provider can't time out (or HTML-error) the HTTP request —
-  // the UI polls the config's cacheStatus for completion.
   try {
     const session = await getServerSession(authOptions);
     if (!session?.user?.id) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const user = await baseDb.user.findUnique({
-      where: { id: session.user.id },
-      select: { access: true },
-    });
+    // params.id is the repository id (for URL consistency); the config is the unit of work.
+    await params;
 
-    if (!user?.access || !["ADMIN", "PROJECTADMIN"].includes(user.access)) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    let body: unknown;
+    try {
+      body = await req.json();
+    } catch {
+      return NextResponse.json(
+        { error: "Invalid request body" },
+        { status: 400 }
+      );
     }
-
-    // params.id is the repository id (for URL consistency), but we operate on the config
-    await params; // consume params to avoid Next.js warning
-
-    const body = await req.json();
-    const { projectConfigId } = body;
-
-    if (!projectConfigId) {
+    const parsed = bodySchema.safeParse(body);
+    if (!parsed.success) {
       return NextResponse.json(
         { error: "projectConfigId is required" },
         { status: 400 }
       );
     }
+    const { projectConfigId: configId } = parsed.data;
 
-    const configId = parseInt(projectConfigId);
-
-    const config = await (baseDb as any).projectCodeRepositoryConfig.findUnique(
-      {
-        where: { id: configId },
-        select: { id: true, cacheEnabled: true },
-      }
-    );
+    const config = await baseDb.projectCodeRepositoryConfig.findUnique({
+      where: { id: configId },
+      select: { id: true, cacheEnabled: true, projectId: true },
+    });
 
     if (!config) {
       return NextResponse.json(
         { error: "Configuration not found" },
         { status: 404 }
       );
+    }
+
+    // Project-admin gate on the config's own project — the same authority
+    // the QuickScript settings page and the config's write policy key off.
+    const auth = await authorizeProjectAdminForProject(
+      session,
+      config.projectId
+    );
+    if (!auth.ok) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
     if (!config.cacheEnabled) {
@@ -88,7 +101,7 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
       configId,
       tenantId,
       beforeAdd: async () => {
-        await (baseDb as any).projectCodeRepositoryConfig.update({
+        await baseDb.projectCodeRepositoryConfig.update({
           where: { id: configId },
           data: { cacheStatus: "pending", cacheError: null },
         });

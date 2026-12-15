@@ -1,5 +1,9 @@
 # syntax=docker.io/docker/dockerfile:1
 #
+# Base image is pinned by digest so builds are reproducible and do not lose all
+# layer cache whenever the mutable node:24-alpine tag moves. Bump explicitly.
+ARG NODE_IMAGE=node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4
+#
 # Built from the REPO ROOT context (see testplanit/docker-bake.hcl) so the build
 # uses the single root pnpm-lock.yaml + pnpm-workspace.yaml. There is no
 # duplicate lockfile under testplanit/. The pnpm workspace root lives at /app and
@@ -7,7 +11,7 @@
 # packageManager in the root package.json.
 
 # ---- Base (workspace install + app build prep) ----
-FROM node:24-alpine AS base
+FROM ${NODE_IMAGE} AS base
 WORKDIR /app
 RUN apk add --no-cache libc6-compat
 # Build tools for native addons (bcrypt, etc.)
@@ -82,7 +86,7 @@ EXPOSE 3000
 CMD ["npm", "run", "dev"]
 
 # ---- Production Dependencies (self-contained via pnpm deploy) ----
-FROM node:24-alpine AS deps
+FROM ${NODE_IMAGE} AS deps
 WORKDIR /app
 RUN apk add --no-cache libc6-compat
 RUN apk add --no-cache --virtual .gyp python3 make g++
@@ -188,7 +192,7 @@ RUN --mount=type=secret,id=next_actions_key,env=NEXT_SERVER_ACTIONS_ENCRYPTION_K
     npm run build
 
 # ---- Production ----
-FROM node:24-alpine AS production
+FROM ${NODE_IMAGE} AS production
 WORKDIR /app
 # Read at runtime by app/actions/uploadFile.ts, and by docker-entrypoint.sh to
 # re-sync Next's frozen server-action body limit. Defaulted from the same build
@@ -275,7 +279,7 @@ LABEL org.opencontainers.image.source="https://github.com/TestPlanIt/testplanit"
       org.opencontainers.image.version="${VERSION}"
 
 # ---- Workers ----
-FROM node:24-alpine AS workers
+FROM ${NODE_IMAGE} AS workers
 # Mirrors the build-time prefix for server code that reads it at runtime
 # (lib/basePath.ts), and for `next start`, which re-reads next.config.ts.
 # Empty at the root.

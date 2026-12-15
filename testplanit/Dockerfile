@@ -2,7 +2,7 @@
 #
 # Base image is pinned by digest so builds are reproducible and do not lose all
 # layer cache whenever the mutable node:24-alpine tag moves. Bump explicitly.
-ARG NODE_IMAGE=node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4
+ARG NODE_IMAGE=node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c
 #
 # Built from the REPO ROOT context (see testplanit/docker-bake.hcl) so the build
 # uses the single root pnpm-lock.yaml + pnpm-workspace.yaml. There is no

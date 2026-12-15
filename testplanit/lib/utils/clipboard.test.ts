@@ -11,8 +11,19 @@ function setClipboard(value: unknown) {
   });
 }
 
+function setExecCommand(impl: (command: string) => boolean) {
+  const fn = vi.fn(impl);
+  Object.defineProperty(document, "execCommand", {
+    value: fn,
+    configurable: true,
+    writable: true,
+  });
+  return fn;
+}
+
 afterEach(() => {
   setClipboard(originalClipboard);
+  Reflect.deleteProperty(document, "execCommand");
   vi.restoreAllMocks();
 });
 
@@ -28,11 +39,9 @@ describe("copyTextToClipboard", () => {
   it("falls back to execCommand when navigator.clipboard is unavailable (plain HTTP)", async () => {
     setClipboard(undefined);
     let copiedValue = "";
-    const observer = { observed: null as HTMLTextAreaElement | null };
-    vi.spyOn(document, "execCommand").mockImplementation((command) => {
+    setExecCommand((command) => {
       if (command !== "copy") return false;
-      observer.observed = document.querySelector("textarea");
-      copiedValue = observer.observed?.value ?? "";
+      copiedValue = document.querySelector("textarea")?.value ?? "";
       return true;
     });
 
@@ -45,9 +54,7 @@ describe("copyTextToClipboard", () => {
     setClipboard({
       writeText: vi.fn().mockRejectedValue(new Error("NotAllowedError")),
     });
-    const execCommand = vi
-      .spyOn(document, "execCommand")
-      .mockReturnValue(true);
+    const execCommand = setExecCommand(() => true);
 
     await expect(copyTextToClipboard("fallback")).resolves.toBe(true);
     expect(execCommand).toHaveBeenCalledWith("copy");
@@ -55,7 +62,7 @@ describe("copyTextToClipboard", () => {
 
   it("returns false when both paths fail", async () => {
     setClipboard(undefined);
-    vi.spyOn(document, "execCommand").mockReturnValue(false);
+    setExecCommand(() => false);
 
     await expect(copyTextToClipboard("nope")).resolves.toBe(false);
   });

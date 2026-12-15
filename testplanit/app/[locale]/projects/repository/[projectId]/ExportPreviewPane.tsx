@@ -3,6 +3,7 @@
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { copyTextToClipboard } from "~/lib/utils/clipboard";
 import { mapLanguageToPrism } from "~/lib/utils/codeHighlight";
 
 import { CodeBlock } from "@/components/code/CodeBlock";
@@ -89,15 +90,15 @@ export function ExportPreviewPane({
             .map((r) => `// === ${r.caseName} ===\n${r.code}`)
             .join("\n\n");
 
-    try {
-      await navigator.clipboard.writeText(text);
+    const ok = await copyTextToClipboard(text);
+    if (ok) {
       setCopied(true);
       toast.success(t("copySuccess"));
       setTimeout(() => setCopied(false), 2000);
-    } catch {
+    } else {
       toast.error(tCommon("errors.failedToCopyToClipboard"));
     }
-  }, [results, t]);
+  }, [results, t, tCommon]);
 
   const handleRetry = useCallback(
     async (caseId: number) => {
@@ -319,12 +320,12 @@ export function ExportPreviewPane({
                           size="sm"
                           className="h-7 px-2"
                           onClick={async () => {
-                            try {
-                              await navigator.clipboard.writeText(result.code);
+                            const ok = await copyTextToClipboard(result.code);
+                            if (ok) {
                               setCopiedCaseId(result.caseId);
                               toast.success(t("copySuccess"));
                               setTimeout(() => setCopiedCaseId(null), 2000);
-                            } catch {
+                            } else {
                               toast.error(
                                 tCommon("errors.failedToCopyToClipboard")
                               );

@@ -10,6 +10,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { copyTextToClipboard } from "~/lib/utils/clipboard";
 import { cn } from "~/utils";
 
 interface CopyChipProps {
@@ -31,11 +32,11 @@ export function CopyChip({ value, className, testId }: CopyChipProps) {
   const handleCopy = async (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    try {
-      await navigator.clipboard.writeText(value);
+    const ok = await copyTextToClipboard(value);
+    if (ok) {
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1500);
-    } catch {
+    } else {
       toast.error(t("common.errors.failedToCopyToClipboard"));
     }
   };

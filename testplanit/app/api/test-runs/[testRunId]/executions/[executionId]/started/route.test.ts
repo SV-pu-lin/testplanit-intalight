@@ -93,9 +93,16 @@ describe("POST /api/test-runs/[testRunId]/executions/[executionId]/started", () 
     expect(baseDb.testRunExecution.update).not.toHaveBeenCalled();
   });
 
-  it("returns 400 when externalUrl is missing", async () => {
-    const res = await call({ externalRunId: 11 });
-    expect(res.status).toBe(400);
+  it("accepts an empty body and starts the timeout clock when moving to RUNNING", async () => {
+    const res = await call({});
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ id: 7, status: "RUNNING" });
+    expect(baseDb.testRunExecution.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 7 },
+        data: { status: "RUNNING", dispatchedAt: expect.any(Date) },
+      })
+    );
   });
 
   it("returns 404 when the execution belongs to a different run", async () => {
@@ -133,6 +140,7 @@ describe("POST /api/test-runs/[testRunId]/executions/[executionId]/started", () 
           externalUrl: "https://ci.example.com/job/x/11/",
           externalRunId: "11",
           status: "RUNNING",
+          dispatchedAt: expect.any(Date),
         },
       })
     );
@@ -153,6 +161,7 @@ describe("POST /api/test-runs/[testRunId]/executions/[executionId]/started", () 
         data: {
           externalUrl: "https://ci.example.com/job/x/11/",
           status: "RUNNING",
+          dispatchedAt: expect.any(Date),
         },
       })
     );

@@ -49,6 +49,7 @@ import { useSession } from "next-auth/react";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { apiFetch } from "~/lib/basePath";
+import { copyTextToClipboard } from "~/lib/utils/clipboard";
 
 interface ApiTokenSettingsProps {
   userId: string;
@@ -157,9 +158,12 @@ export function ApiTokenSettings({
 
   function copyToken() {
     if (newToken?.token) {
-      void navigator.clipboard.writeText(newToken.token);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      void copyTextToClipboard(newToken.token).then((ok) => {
+        if (ok) {
+          setCopied(true);
+          setTimeout(() => setCopied(false), 2000);
+        }
+      });
     }
   }
 

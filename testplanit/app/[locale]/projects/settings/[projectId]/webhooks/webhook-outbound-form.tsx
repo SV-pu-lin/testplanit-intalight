@@ -47,6 +47,7 @@ import {
 } from "lucide-react";
 
 import { dateFnsLocaleFor } from "~/lib/utils/dateFnsLocale";
+import { copyTextToClipboard } from "~/lib/utils/clipboard";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -607,10 +608,10 @@ export function WebhookOutboundForm({
   }
 
   async function copy(value: string, message: string) {
-    try {
-      await navigator.clipboard.writeText(value);
+    const ok = await copyTextToClipboard(value);
+    if (ok) {
       toast.success(message);
-    } catch {
+    } else {
       toast.error(t("saveError"));
     }
   }

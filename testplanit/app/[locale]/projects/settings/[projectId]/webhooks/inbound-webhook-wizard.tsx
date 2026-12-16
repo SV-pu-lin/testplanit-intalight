@@ -32,6 +32,7 @@ import {
   createOrRotateInboundWebhook,
 } from "~/app/actions/webhook-config";
 import { Link } from "~/lib/navigation";
+import { copyTextToClipboard } from "~/lib/utils/clipboard";
 import type { AdapterType } from "~/zenstack/models";
 import { cn } from "~/utils";
 import {
@@ -193,10 +194,10 @@ function WizardBody({
   }
 
   async function copy(value: string, message: string) {
-    try {
-      await navigator.clipboard.writeText(value);
+    const ok = await copyTextToClipboard(value);
+    if (ok) {
       toast.success(message);
-    } catch {
+    } else {
       toast.error(tCommon("errors.error"));
     }
   }

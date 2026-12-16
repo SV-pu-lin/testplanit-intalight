@@ -133,6 +133,7 @@ import { sanitizeName } from "~/utils";
 import type { LinkedIssueRef } from "~/lib/integrations/adapters/IssueAdapter";
 import FieldValueRenderer from "./[caseId]/FieldValueRenderer";
 import { apiFetch } from "~/lib/basePath";
+import { copyTextToClipboard } from "~/lib/utils/clipboard";
 
 interface ExternalIssue {
   id: string;
@@ -3754,19 +3755,15 @@ export function GenerateTestCasesWizard({
   };
 
   const handleCopyErrorDetails = async () => {
-    if (
-      !llmError?.raw ||
-      typeof navigator === "undefined" ||
-      !navigator.clipboard
-    ) {
+    if (!llmError?.raw) {
       return;
     }
 
-    try {
-      await navigator.clipboard.writeText(llmError.raw);
+    const ok = await copyTextToClipboard(llmError.raw);
+    if (ok) {
       toast.success(t(`${llmErrorTranslationKey}.detailsCopied` as any));
-    } catch (copyError) {
-      console.error("Failed to copy error details:", copyError);
+    } else {
+      console.error("Failed to copy error details");
       toast.error(tCommon("errors.somethingWentWrong"));
     }
   };

@@ -3,6 +3,7 @@ import { ReactRenderer } from "@tiptap/react";
 import type { SuggestionOptions } from "@tiptap/suggestion";
 import { toast } from "sonner";
 import tippy, { type Instance as TippyInstance } from "tippy.js";
+import { copyTextToClipboard } from "~/lib/utils/clipboard";
 
 import {
   ParameterMentionSuggestion,
@@ -114,16 +115,15 @@ function installChipHandler() {
         const errorMessage =
           copyBtn.getAttribute("data-toast-error") ??
           "Failed to copy to clipboard";
-        if (value && navigator.clipboard) {
-          void navigator.clipboard.writeText(value).then(
-            () => {
+        if (value) {
+          void copyTextToClipboard(value).then((ok) => {
+            if (ok) {
               triggerCopyPing(copyBtn);
               toast.success(successMessage);
-            },
-            () => {
+            } else {
               toast.error(errorMessage);
             }
-          );
+          });
         }
         return;
       }

@@ -56,6 +56,7 @@ import {
   setWebhookAllowUnsigned,
 } from "~/app/actions/webhook-config";
 import { dateFnsLocaleFor } from "~/lib/utils/dateFnsLocale";
+import { copyTextToClipboard } from "~/lib/utils/clipboard";
 import { inboundAdapterForCodeRepository } from "~/lib/webhooks/codeChangeEvents";
 import { redactWebhookUrl } from "~/lib/webhooks/redaction";
 import {
@@ -363,10 +364,10 @@ export function WebhookConfigForm({ projectId }: WebhookConfigFormProps) {
   }
 
   async function copy(value: string, message: string) {
-    try {
-      await navigator.clipboard.writeText(value);
+    const ok = await copyTextToClipboard(value);
+    if (ok) {
       toast.success(message);
-    } catch {
+    } else {
       toast.error(t("saveError"));
     }
   }

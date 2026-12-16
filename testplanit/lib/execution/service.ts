@@ -250,6 +250,11 @@ export function isPollDue(
   return now.getTime() - last.getTime() >= nextPollDelayMs(execution.pollCount);
 }
 
+/**
+ * `dispatchedAt` is the timeout clock origin: dispatch time while queued,
+ * then reset to the actual start time by the first `/started` report. So a
+ * run waiting in the orchestrator queue does not consume its runtime budget.
+ */
 export function isTimedOut(
   execution: { dispatchedAt: Date | null; createdAt?: Date },
   timeoutMinutes: number,

@@ -2,9 +2,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { baseDb } from "~/lib/db";
 import {
+  externalLinkFields,
   externalLinkPatch,
-  externalRunIdSchema,
-  externalUrlSchema,
 } from "~/lib/execution/externalLink";
 import {
   authenticateRunRequest,
@@ -14,10 +13,7 @@ import {
 import { publishExecutionChanged } from "~/lib/execution/service";
 import { ACTIVE_EXECUTION_STATUSES } from "~/lib/execution/types";
 
-const bodySchema = z.object({
-  externalUrl: externalUrlSchema,
-  externalRunId: externalRunIdSchema.optional(),
-});
+const bodySchema = z.object(externalLinkFields);
 
 /**
  * POST /api/test-runs/{testRunId}/executions/{executionId}/started
@@ -26,6 +22,13 @@ const bodySchema = z.object({
  * receiver's reply has no build to link to yet (Jenkins answers with a queue
  * item); harmless for the others. Moves a waiting execution to RUNNING and
  * may be called again, for example by a retried job.
+ *
+ * The first call that moves an execution into RUNNING also resets
+ * `dispatchedAt` to now. That column is the timeout clock origin
+ * (`isTimedOut`), so time spent queued before the CI job actually starts does
+ * not count against the execution timeout. Later calls (for example when
+ * Jenkins reports its build URL) keep the clock unchanged. A body with no
+ * fields is valid: the orchestrator reports dequeue before a build exists.
  */
 export async function POST(
   request: NextRequest,
@@ -74,7 +77,9 @@ export async function POST(
     where: { id: execution.id },
     data: {
       ...externalLinkPatch(body),
-      ...(execution.status !== "RUNNING" ? { status: "RUNNING" } : {}),
+      ...(execution.status !== "RUNNING"
+        ? { status: "RUNNING", dispatchedAt: new Date() }
+        : {}),
     },
     select: { id: true, testRunId: true, projectId: true, status: true },
   });

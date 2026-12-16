@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { useRecordKey } from "~/hooks/useRecordKeyConfig";
 import type { RecordType } from "~/lib/recordKey";
+import { copyTextToClipboard } from "~/lib/utils/clipboard";
 
 interface RecordKeyMenuItemProps {
   type: RecordType;
@@ -32,10 +33,10 @@ export function RecordKeyMenuItem({
   if (!display) return null;
 
   const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(display);
+    const ok = await copyTextToClipboard(display);
+    if (ok) {
       toast.success(t("common.actions.copied"));
-    } catch {
+    } else {
       toast.error(t("common.errors.failedToCopyToClipboard"));
     }
   };

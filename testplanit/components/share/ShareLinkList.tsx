@@ -48,6 +48,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Link } from "~/lib/navigation";
 import { withBasePath } from "~/lib/basePath";
+import { copyTextToClipboard } from "~/lib/utils/clipboard";
 
 interface ShareLinkListProps {
   projectId?: number; // Optional for cross-project reports
@@ -149,14 +150,14 @@ export function ShareLinkList({
       const host = window.location.host;
       const shareUrl = `${protocol}//${host}${withBasePath(`/share/${shareKey}`)}`;
 
-      try {
-        await navigator.clipboard.writeText(shareUrl);
+      const ok = await copyTextToClipboard(shareUrl);
+      if (ok) {
         setCopiedId(shareId);
         toast.success(t("toast.linkCopied"), {
           description: t("toast.linkCopiedDescription"),
         });
         setTimeout(() => setCopiedId(null), 2000);
-      } catch {
+      } else {
         toast.error(t("toast.copyFailed"), {
           description: t("toast.copyFailedDescription"),
         });

@@ -32,6 +32,7 @@ import { translateServerError } from "~/lib/i18n/translateServerError";
 import { useRouter } from "~/lib/navigation";
 import { TestPlanItMark } from "@/components/TestPlanItLogo";
 import { apiFetch } from "~/lib/basePath";
+import { copyTextToClipboard } from "~/lib/utils/clipboard";
 
 export default function TwoFactorSetupPage() {
   const router = useRouter();
@@ -148,9 +149,12 @@ export default function TwoFactorSetupPage() {
 
   function copyBackupCodes() {
     if (!backupCodes) return;
-    void navigator.clipboard.writeText(backupCodes.join("\n"));
-    setCopiedCodes(true);
-    setTimeout(() => setCopiedCodes(false), 2000);
+    void copyTextToClipboard(backupCodes.join("\n")).then((ok) => {
+      if (ok) {
+        setCopiedCodes(true);
+        setTimeout(() => setCopiedCodes(false), 2000);
+      }
+    });
   }
 
   if (!token && !isSsoFlow) {

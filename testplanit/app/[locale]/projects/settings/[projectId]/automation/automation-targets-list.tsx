@@ -51,6 +51,7 @@ import {
 } from "~/app/actions/execution-targets";
 import type { DispatchCapability } from "~/lib/execution/types";
 import { translateServerError } from "~/lib/i18n/translateServerError";
+import { copyTextToClipboard } from "~/lib/utils/clipboard";
 import { AutomationTargetDialog } from "./automation-target-dialog";
 
 export const executionTargetsQueryKey = (projectId: number) => [
@@ -134,10 +135,10 @@ export function AutomationTargetsList({ projectId }: Props) {
   };
 
   const copySecret = async (secret: string) => {
-    try {
-      await navigator.clipboard.writeText(secret);
+    const ok = await copyTextToClipboard(secret);
+    if (ok) {
       toast.success(t("secretCopied"));
-    } catch {
+    } else {
       toast.error(tCommon("errors.fetchFailed"));
     }
   };

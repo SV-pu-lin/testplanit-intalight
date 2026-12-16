@@ -20,6 +20,7 @@ import { toast } from "sonner";
 
 import { rotateScimTokenAction } from "~/app/actions/scimTokenActions";
 import { SCIM_DEFAULT_ROTATION_OVERLAP_MS } from "~/lib/scim/constants";
+import { copyTextToClipboard } from "~/lib/utils/clipboard";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -121,10 +122,10 @@ export function RotateDialog({
 
   const handleCopy = useCallback(async () => {
     if (!rotated) return;
-    try {
-      await navigator.clipboard.writeText(rotated.plaintext);
+    const ok = await copyTextToClipboard(rotated.plaintext);
+    if (ok) {
       setCopied(true);
-    } catch {
+    } else {
       toast.error(tCommon("errors.unknown"));
     }
   }, [rotated, tCommon]);

@@ -29,6 +29,7 @@ import {
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { BASE_PATH } from "~/lib/basePath";
+import { copyTextToClipboard } from "~/lib/utils/clipboard";
 
 interface IntegrationConfigFormProps {
   provider: IntegrationProvider;
@@ -541,10 +542,11 @@ export function IntegrationConfigForm({
                   variant="outline"
                   size="sm"
                   disabled={!callbackUrl}
-                  onClick={() => {
-                    void navigator.clipboard.writeText(callbackUrl);
-                    setCallbackCopied(true);
-                    setTimeout(() => setCallbackCopied(false), 2000);
+                  onClick={async () => {
+                    if (await copyTextToClipboard(callbackUrl)) {
+                      setCallbackCopied(true);
+                      setTimeout(() => setCallbackCopied(false), 2000);
+                    }
                   }}
                 >
                   {callbackCopied ? (
@@ -598,10 +600,11 @@ export function IntegrationConfigForm({
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() => {
-                      void navigator.clipboard.writeText(settings.forgeApiKey);
-                      setCopied(true);
-                      setTimeout(() => setCopied(false), 2000);
+                    onClick={async () => {
+                      if (await copyTextToClipboard(settings.forgeApiKey)) {
+                        setCopied(true);
+                        setTimeout(() => setCopied(false), 2000);
+                      }
                     }}
                   >
                     {copied ? (

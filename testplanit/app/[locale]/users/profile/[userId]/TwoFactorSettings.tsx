@@ -46,6 +46,7 @@ import Image from "next/image";
 import { useEffect, useState } from "react";
 import { translateServerError } from "~/lib/i18n/translateServerError";
 import { apiFetch } from "~/lib/basePath";
+import { copyTextToClipboard } from "~/lib/utils/clipboard";
 
 interface TwoFactorSettingsProps {
   userId: string;
@@ -206,9 +207,12 @@ export function TwoFactorSettings({
   }
 
   function copyBackupCodes(codes: string[]) {
-    void navigator.clipboard.writeText(codes.join("\n"));
-    setCopiedCodes(true);
-    setTimeout(() => setCopiedCodes(false), 2000);
+    void copyTextToClipboard(codes.join("\n")).then((ok) => {
+      if (ok) {
+        setCopiedCodes(true);
+        setTimeout(() => setCopiedCodes(false), 2000);
+      }
+    });
   }
 
   function closeSetup() {

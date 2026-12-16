@@ -18,6 +18,7 @@ import { z } from "zod/v4";
 
 import { mintScimTokenAction } from "~/app/actions/scimTokenActions";
 import { SCIM_BASE_PATH } from "~/lib/scim/constants";
+import { copyTextToClipboard } from "~/lib/utils/clipboard";
 import { cn } from "~/utils";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -215,19 +216,17 @@ export function MintDialog({ open, onOpenChange, onSuccess }: MintDialogProps) {
 
   const handleCopy = useCallback(async () => {
     if (!mintedToken) return;
-    try {
-      await navigator.clipboard.writeText(mintedToken.plaintext);
+    const ok = await copyTextToClipboard(mintedToken.plaintext);
+    if (ok) {
       setCopied(true);
-      if (copyResetTimerRef.current) {
-        clearTimeout(copyResetTimerRef.current);
-      }
+      clearTimeout(copyResetTimerRef.current ?? undefined);
       copyResetTimerRef.current = setTimeout(() => {
         setCopied(false);
         copyResetTimerRef.current = null;
       }, 2000);
-    } catch {
-      // Clipboard write rejected (e.g., permission policy). Surface a
-      // recoverable toast; the user can still triple-click the mono code
+    } else {
+      // Clipboard write failed on every path (e.g., blocked permission policy).
+      // Surface a recoverable toast; the user can still select the mono code
       // value and Cmd/Ctrl-C manually.
       toast.error(t("errorToast", { reason: "Clipboard write rejected" }));
     }

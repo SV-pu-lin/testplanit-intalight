@@ -9,6 +9,7 @@ import { AlertTriangle, CheckCircle2, Copy, ExternalLink } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { toast } from "sonner";
+import { copyTextToClipboard } from "~/lib/utils/clipboard";
 
 interface ShareLinkCreatedProps {
   shareData: any;
@@ -29,14 +30,14 @@ export function ShareLinkCreated({
   const tToast = useTranslations("reports.shareDialog.shareList.toast");
 
   const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(shareData.shareUrl);
+    const ok = await copyTextToClipboard(shareData.shareUrl);
+    if (ok) {
       setCopied(true);
       toast.success(tToast("linkCopied"), {
         description: tToast("linkCopiedDescription"),
       });
       setTimeout(() => setCopied(false), 2000);
-    } catch {
+    } else {
       toast.error(tToast("copyFailed"), {
         description: tToast("copyFailedDescription"),
       });

@@ -69,6 +69,7 @@ import { toast } from "sonner";
 import { z } from "zod/v4";
 import { emptyEditorContent, MAX_DURATION } from "~/app/constants";
 import { isTiptapEmpty } from "~/lib/tiptap/isTiptapEmpty";
+import { copyTextToClipboard } from "~/lib/utils/clipboard";
 import { useProjectPermissions } from "~/hooks/useProjectPermissions";
 import { usePathname, useRouter } from "~/lib/navigation";
 import { getBackgroundStyle } from "~/utils/colorUtils";
@@ -1055,7 +1056,7 @@ export function SessionResultsList({
 
   // Function to copy result link to clipboard
   const handleCopyLink = useCallback(
-    (resultId: number) => {
+    async (resultId: number) => {
       if (typeof window !== "undefined") {
         // Get the origin
         const origin = `${window.location.origin}${BASE_PATH}`;
@@ -1066,23 +1067,18 @@ export function SessionResultsList({
         // Full URL with origin and path
         const completeUrl = `${origin}${path}`;
 
-        // Copy to clipboard
-        navigator.clipboard
-          .writeText(completeUrl)
-          .then(() => {
-            // Show success state
-            setCopyingLinkId(resultId);
-            toast.success(t("linkCopied"));
+        const ok = await copyTextToClipboard(completeUrl);
+        if (ok) {
+          setCopyingLinkId(resultId);
+          toast.success(t("linkCopied"));
 
-            // Reset the button after 2 seconds
-            setTimeout(() => {
-              setCopyingLinkId(null);
-            }, 2000);
-          })
-          .catch((err) => {
-            console.error("Failed to copy link: ", err);
-            toast.error(t("copyFailed"));
-          });
+          setTimeout(() => {
+            setCopyingLinkId(null);
+          }, 2000);
+        } else {
+          console.error("Failed to copy link");
+          toast.error(t("copyFailed"));
+        }
       }
     },
     [currentLocale, projectId, sessionId, t]

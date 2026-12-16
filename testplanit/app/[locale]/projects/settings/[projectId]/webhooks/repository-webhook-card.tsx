@@ -48,6 +48,7 @@ import {
   updateCodeRepositoryWebhookBaseBranch,
 } from "~/app/actions/webhook-config";
 import { redactWebhookUrl } from "~/lib/webhooks/redaction";
+import { copyTextToClipboard } from "~/lib/utils/clipboard";
 import type { AdapterType } from "~/zenstack/models";
 import {
   REPOSITORY_SETUP_KEY,
@@ -125,10 +126,10 @@ export function RepositoryWebhookCard({
   const setupKey = REPOSITORY_SETUP_KEY[hook.adapterType];
 
   async function copy(value: string, message: string) {
-    try {
-      await navigator.clipboard.writeText(value);
+    const ok = await copyTextToClipboard(value);
+    if (ok) {
       toast.success(message);
-    } catch {
+    } else {
       toast.error(tCommon("errors.error"));
     }
   }

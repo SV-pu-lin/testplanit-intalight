@@ -217,6 +217,8 @@ const nextConfig: NextConfig = {
     // runtime UPLOAD_MAX_MB at boot (scripts/set-upload-body-limit.ts), which is
     // what keeps a prebuilt image configurable. Keep the 10mb of headroom in
     // step with BODY_LIMIT_HEADROOM_MB there.
+    // API routes behind proxy.ts also buffer multipart bodies.
+    proxyClientMaxBodySize: (uploadMaxMb + 10) * 1024 * 1024,
     serverActions: {
       bodySizeLimit: `${uploadMaxMb + 10}mb`,
     },

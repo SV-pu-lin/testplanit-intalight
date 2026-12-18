@@ -15,6 +15,13 @@ import {
 
 // Shaped like the real standalone output: server.js carries the config inlined
 // as a JSON literal, required-server-files.json as compact JSON.
+it("updates the proxy buffer even when the server action limit is current", () => {
+  const config = '{"proxyClientMaxBodySize":10485760,"bodySizeLimit":"110mb"}';
+  const { text } = replaceBodySizeLimit(config, bodySizeLimitFor(100));
+  expect(JSON.parse(text).proxyClientMaxBodySize).toBe(110 * 1024 * 1024);
+  expect(replaceBodySizeLimit(text, "110mb").text).toBe(text);
+});
+
 const serverJs = (limit: string) =>
   `const currentPort = parseInt(process.env.PORT, 10) || 3000\n` +
   `const nextConfig = {"env":{},"experimental":{"serverActions":{"bodySizeLimit":"${limit}"}},"images":{"unoptimized":true}}\n` +

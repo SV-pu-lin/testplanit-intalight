@@ -1,5 +1,5 @@
 /**
- * Sync Next's frozen server-action body limit with UPLOAD_MAX_MB at boot.
+ * Sync Next's frozen proxy and server-action body limits with UPLOAD_MAX_MB at boot.
  *
  * next.config.ts sizes experimental.serverActions.bodySizeLimit from
  * UPLOAD_MAX_MB and `next build` freezes it into the standalone output, in two
@@ -62,11 +62,16 @@ export function replaceBodySizeLimit(
 ): { text: string; from?: string; occurrences: number } {
   let occurrences = 0;
   let from: string | undefined;
-  const text = source.replace(LIMIT_PATTERN, (_match, open, current, close) => {
+  const actions = source.replace(LIMIT_PATTERN, (_match, open, current, close) => {
     occurrences += 1;
     from ??= current;
     return `${open}${limit}${close}`;
   });
+  // Next serializes proxyClientMaxBodySize as a byte count.
+  const text = actions.replace(
+    /("proxyClientMaxBodySize"\s*:\s*)\d+/g,
+    (_match, prefix) => prefix + Math.floor(parseFloat(limit) * 1024 * 1024)
+  );
   return { text, from, occurrences };
 }
 
